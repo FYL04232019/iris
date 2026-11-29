@@ -30,6 +30,9 @@ class BrowserActivity : Activity() {
         head = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         bar = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
+            // Not lined up by their text baselines (that pushed the round buttons down and cut them off).
+            isBaselineAligned = false
+            gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(Ui.dp(c, 12), Ui.dp(c, 8), Ui.dp(c, 12), Ui.dp(c, 8))
         }
         address = EditText(c).apply {
