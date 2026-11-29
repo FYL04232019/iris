@@ -12,6 +12,7 @@
     "<all_urls>",
     "geckoViewAddons",
     "nativeMessaging",
+    "nativeMessagingFromContent",
     "storage",
     "tabs",
     "unlimitedStorage"

@@ -54,13 +54,22 @@ class IrisApp : Application() {
         ext.setMessageDelegate(object : WebExtension.MessageDelegate {
             override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): org.mozilla.geckoview.GeckoResult<Any>? {
                 val kind = (message as? org.json.JSONObject)?.optString("kind")
-                return when (kind) {
-                    "scripts" -> org.mozilla.geckoview.GeckoResult.fromValue(Scripts.toJson())
-                    else -> null
+                // For now: say on screen that the extension's message arrived (to find why replies don't).
+                android.widget.Toast.makeText(this@IrisApp, "Iris 收到扩展消息：$kind", android.widget.Toast.LENGTH_SHORT).show()
+                return try {
+                    when (kind) {
+                        "ping" -> org.mozilla.geckoview.GeckoResult.fromValue(org.json.JSONObject().put("pong", true))
+                        "scripts" -> org.mozilla.geckoview.GeckoResult.fromValue(Scripts.toJson())
+                        else -> null
+                    }
+                } catch (e: Throwable) {
+                    android.widget.Toast.makeText(this@IrisApp, "Iris 回复出错：${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                    org.mozilla.geckoview.GeckoResult.fromException(e)
                 }
             }
 
             override fun onConnect(port: WebExtension.Port) {
+                android.widget.Toast.makeText(this@IrisApp, "Iris 收到扩展连接", android.widget.Toast.LENGTH_SHORT).show()
                 background = port
                 port.setDelegate(object : WebExtension.PortDelegate {
                     override fun onDisconnect(port: WebExtension.Port) { if (background === port) background = null }

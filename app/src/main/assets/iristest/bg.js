@@ -51,9 +51,11 @@ let loaded = false;
 let lastError = '';
 async function loadScripts() {
   try {
-    const ask = browser.runtime.sendNativeMessage('iris', { kind: 'scripts' });
-    const late = new Promise((_, no) => setTimeout(() => no(new Error('Iris 5 秒没回应')), 5000));
-    const r = await Promise.race([ask, late]);
+    const late = (ms, what) => new Promise((_, no) => setTimeout(() => no(new Error(what)), ms));
+    // A short ping first: tells a message that never arrives from a list too big to come back.
+    const pong = await Promise.race([browser.runtime.sendNativeMessage('iris', { kind: 'ping' }), late(5000, '试通消息 5 秒没回应')]);
+    if (pong !== 'pong' && !(pong && pong.pong)) throw new Error('试通消息回的是 ' + JSON.stringify(pong));
+    const r = await Promise.race([browser.runtime.sendNativeMessage('iris', { kind: 'scripts' }), late(10000, '试通了，但脚本列表 10 秒没回应')]);
     if (!r || !Array.isArray(r.scripts)) throw new Error('Iris 回的不是脚本列表：' + JSON.stringify(r).slice(0, 80));
     scripts = r.scripts;
     loaded = true;
