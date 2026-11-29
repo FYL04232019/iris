@@ -16,8 +16,14 @@ object Tabs {
 
     val current: GeckoSession? get() = list.lastOrNull()
 
-    fun open(url: String?): GeckoSession {
+    // Tabs shown as an app: no address bar.
+    private val app = java.util.WeakHashMap<GeckoSession, Boolean>()
+    fun isApp(s: GeckoSession) = app[s] == true
+    fun setApp(s: GeckoSession, on: Boolean) { app[s] = on }
+
+    fun open(url: String?, asApp: Boolean = false): GeckoSession {
         val session = GeckoSession()
+        app[session] = asApp
         session.open(IrisApp.instance.runtime)
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
         list += session

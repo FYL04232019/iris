@@ -86,7 +86,8 @@ class MainActivity : Activity() {
         else -> "https://www.bing.com/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")
     }
 
-    private fun go(url: String) = startActivity(Intent(this, BrowserActivity::class.java).putExtra("url", url))
+    private fun go(url: String, app: Boolean = false) =
+        startActivity(Intent(this, BrowserActivity::class.java).putExtra("url", url).putExtra("app", app))
 
     private fun render() {
         val c = this
@@ -102,7 +103,7 @@ class MainActivity : Activity() {
                 background = Ui.round(c, Ui.CARD, 16)
                 setPadding(Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8))
             }
-            val tiles = g.sites.map { s -> tile(s.title, s.url, { go(s.url) }, { siteMenu(g, s) }) } +
+            val tiles = g.sites.map { s -> tile(s.title, s.url, { go(s.url, s.app) }, { siteMenu(g, s) }) } +
                 tile("添加", null, { SiteEdit.open(c, "", "", gi) { render() } }, null)
             tiles.chunked(4).forEach { chunk ->
                 val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
@@ -168,6 +169,7 @@ class MainActivity : Activity() {
         val i = g.sites.indexOf(s)
         Sheet(this, s.title).apply {
             row("编辑") { SiteEdit.open(this@MainActivity, "", "", existing = g to s) { render() } }
+            row("添加到桌面") { Shortcuts.pin(this@MainActivity, s.title, s.url, s.app) }
             if (i > 0) row("前移") { g.sites.removeAt(i); g.sites.add(i - 1, s); saved() }
             if (i < g.sites.size - 1) row("后移") { g.sites.removeAt(i); g.sites.add(i + 1, s); saved() }
             row("删除", danger = true) { g.sites.remove(s); saved() }

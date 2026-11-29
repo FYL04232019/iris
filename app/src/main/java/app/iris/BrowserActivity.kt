@@ -18,17 +18,25 @@ class BrowserActivity : Activity() {
     private lateinit var address: EditText
     private lateinit var count: TextView
     private lateinit var star: TextView
+    private lateinit var head: LinearLayout
+    private lateinit var bar: LinearLayout
+    private lateinit var menuBtn: TextView
     private var shown: GeckoSession? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val c = this
         val root = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
-        val bar = LinearLayout(c).apply {
+        head = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutTransition = android.animation.LayoutTransition().apply { setDuration(160) }
+        }
+        bar = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(Ui.dp(c, 12), Ui.dp(c, 8), Ui.dp(c, 12), Ui.dp(c, 8))
         }
         address = EditText(c).apply {
+            setOnFocusChangeListener { _, has -> if (has) showBar(true) }
             setSingleLine()
             textSize = 14f
             inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
@@ -63,22 +71,43 @@ class BrowserActivity : Activity() {
             setOnClickListener { Tabs.current?.let { Tabs.close(it) } }
         }
         bar.addView(close, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 12) })
-        root.addView(bar)
+        head.addView(bar)
+        root.addView(head)
         view = GeckoView(c).apply { importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES }
-        root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        Ui.fitBars(root, bar, Ui.dp(c, 8))
+        val stage = android.widget.FrameLayout(c)
+        stage.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
+        // App mode: no address bar; this small button brings the menu.
+        menuBtn = Ui.text(c, "•••", 11f, android.graphics.Color.WHITE, bold = true).apply {
+            gravity = android.view.Gravity.CENTER
+            background = Ui.round(c, 0x66000000, 16)
+            visibility = android.view.View.GONE
+            setOnClickListener { appMenu() }
+        }
+        stage.addView(menuBtn, android.widget.FrameLayout.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32), android.view.Gravity.TOP or android.view.Gravity.END).apply {
+            topMargin = Ui.dp(c, 8); rightMargin = Ui.dp(c, 8)
+        })
+        root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        Ui.fitBars(root, head, 0)
         setContentView(root)
         Ui.darkBarIcons(this)
 
         Tabs.onChange = { runOnUiThread { show() } }
         Nav.load(c)
         val url = intent.getStringExtra("url")
+        val app = intent.getBooleanExtra("app", false)
         // The extension first, so its content script is there from the first page on.
         // A site opened from the home page is a new tab (the screen coming back after Android
         // recreated it shows the tabs it had).
         IrisApp.instance.withTestExtension {
-            if (url != null && (savedInstanceState == null || Tabs.list.isEmpty())) Tabs.open(url) else show()
+            if (url != null && (savedInstanceState == null || Tabs.list.isEmpty())) Tabs.open(url, app) else show()
         }
+    }
+
+    /** singleTask: a site opened from home or a desktop shortcut while tabs are open is one more tab. */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        val url = intent.getStringExtra("url") ?: return
+        IrisApp.instance.withTestExtension { Tabs.open(url, intent.getBooleanExtra("app", false)) }
     }
 
     private fun show() {
@@ -88,6 +117,9 @@ class BrowserActivity : Activity() {
         Tabs.list.forEach { watch(it) }
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
         shown = s
+        val app = Tabs.isApp(s)
+        menuBtn.visibility = if (app) android.view.View.VISIBLE else android.view.View.GONE
+        showBar(!app)
         // Each tab keeps its own address; switching shows it (switching never reloads the page).
         address.setText(urls[s] ?: "")
         paintStar()
@@ -102,6 +134,45 @@ class BrowserActivity : Activity() {
     private val backable = java.util.WeakHashMap<GeckoSession, Boolean>()
     private val urls = java.util.WeakHashMap<GeckoSession, String>()
     private val titles = java.util.WeakHashMap<GeckoSession, String>()
+
+    /** The address bar in or out (browse mode: out while reading down the page, back on the way up). */
+    private fun showBar(on: Boolean) {
+        val v = if (on) android.view.View.VISIBLE else android.view.View.GONE
+        if (bar.visibility != v) bar.visibility = v
+    }
+
+    private var lastY = 0
+    private var moved = 0
+
+    private fun scrolled(y: Int) {
+        val s = shown ?: return
+        if (Tabs.isApp(s) || address.hasFocus()) { lastY = y; return }
+        val dy = y - lastY
+        lastY = y
+        if (y <= 0) { moved = 0; showBar(true); return }
+        moved = if ((dy > 0) == (moved > 0)) moved + dy else dy
+        val step = Ui.dp(this, 24)
+        if (moved > step) { showBar(false); moved = 0 }
+        else if (moved < -step) { showBar(true); moved = 0 }
+    }
+
+    /** App mode's menu (the ••• button). */
+    private fun appMenu() {
+        val t = Tabs.current ?: return
+        val u = urls[t] ?: ""
+        Sheet(this, titles[t]?.takeIf { it.isNotBlank() } ?: u).apply {
+            note(u)
+            row("刷新") { t.reload() }
+            row("复制网址") {
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("网址", u))
+                android.widget.Toast.makeText(this@BrowserActivity, "已复制", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            row("显示地址栏") { Tabs.setApp(t, false); menuBtn.visibility = android.view.View.GONE; showBar(true) }
+            row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, true) }
+            row("关闭", danger = true) { Tabs.close(t) }
+        }.show()
+    }
 
     // (Not inside a TextView's apply: TextView has its own `urls`.)
     private fun addToHome() {
@@ -184,13 +255,18 @@ class BrowserActivity : Activity() {
         t.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 urls[session] = url
-                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar() }
+                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) }
             }
         }
         t.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) { if (title != null) titles[session] = title }
         }
         t.promptDelegate = Prompts(this)
+        t.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
+                if (session === shown) scrolled(scrollY)
+            }
+        }
     }
 
     @Deprecated("Deprecated in Java")

@@ -5,7 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-class Site(var title: String, var url: String)
+/** [app]: opened like an app (no address bar). */
+class Site(var title: String, var url: String, var app: Boolean = false)
 class Group(var name: String, val sites: MutableList<Site> = mutableListOf())
 
 /**
@@ -37,7 +38,7 @@ object Nav {
     fun toJson(): String = JSONObject().put("iris", "nav").put("version", 1).put("groups", JSONArray().apply {
         groups.forEach { g ->
             put(JSONObject().put("name", g.name).put("sites", JSONArray().apply {
-                g.sites.forEach { put(JSONObject().put("title", it.title).put("url", it.url)) }
+                g.sites.forEach { put(JSONObject().put("title", it.title).put("url", it.url).put("app", it.app)) }
             }))
         }
     }).toString(2)
@@ -52,7 +53,7 @@ object Nav {
             Group(g.optString("name", "未命名"), (0 until s.length()).mapNotNull { j ->
                 val x = s.getJSONObject(j)
                 val url = x.optString("url")
-                if (url.isBlank()) null else Site(x.optString("title", url), url)
+                if (url.isBlank()) null else Site(x.optString("title", url), url, x.optBoolean("app", false))
             }.toMutableList())
         }
     }

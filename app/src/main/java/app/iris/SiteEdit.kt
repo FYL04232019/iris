@@ -15,6 +15,8 @@ object SiteEdit {
         s.label("分组")
         val start = existing?.let { Nav.groups.indexOf(it.first) } ?: groupAt
         val pick = s.choose(Nav.groups.map { it.name }, start)
+        s.label("打开方式")
+        val how = s.choose(listOf("浏览器", "像 App 一样"), if (existing?.second?.app == true) 1 else 0)
         s.buttons(
             "取消" to { true },
             "保存" to save@{
@@ -28,8 +30,9 @@ object SiteEdit {
                     if (!Nav.same(site.url, u)) Icons.forget(a, site.url)
                     site.title = n
                     site.url = u
+                    site.app = how() == 1
                     if (og !== g) { og.sites.remove(site); g.sites += site }
-                } else g.sites += Site(n, u)
+                } else g.sites += Site(n, u, how() == 1)
                 Nav.save(a)
                 done()
                 true
