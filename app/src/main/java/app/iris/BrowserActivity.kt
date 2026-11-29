@@ -114,9 +114,7 @@ class BrowserActivity : Activity() {
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
         shown = s
         val app = Tabs.isApp(s)
-        menuBtn.visibility = if (app) android.view.View.VISIBLE else android.view.View.GONE
-        showBar(!app)
-        if (app) tints[s]?.let { paintTop(it) } ?: paintTop(Ui.BG) else paintTop(Ui.BG)
+        applyMode(s)
         // Each tab keeps its own address; switching shows it (switching never reloads the page).
         address.setText(urls[s] ?: "")
         paintStar()
@@ -199,7 +197,7 @@ class BrowserActivity : Activity() {
     }
 
     private fun paintTop(color: Int) {
-        head.setBackgroundColor(color)
+        head.setBackgroundColor(Ui.BG)
         val light = android.graphics.Color.luminance(color) > 0.5f
         val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         window.insetsController?.setSystemBarsAppearance(if (light) look else 0, look)
@@ -212,6 +210,7 @@ class BrowserActivity : Activity() {
             if (area.width == 0) return@addOnLayoutChangeListener
             btn.x = prefs.getFloat("menuX", 1f) * (area.width - btn.width)
             btn.y = prefs.getFloat("menuY", 0.62f) * (area.height - btn.height)
+            keepButtonIn()
         }
         val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f; var downY = 0f; var startX = 0f; var startY = 0f; var dragging = false
@@ -225,7 +224,8 @@ class BrowserActivity : Activity() {
                     if (!dragging && Math.hypot(dx.toDouble(), dy.toDouble()) > slop) dragging = true
                     if (dragging) {
                         v.x = (startX + dx).coerceIn(0f, (area.width - v.width).toFloat())
-                        v.y = (startY + dy).coerceIn(0f, (area.height - v.height).toFloat())
+                        val minY = if (head.visibility == android.view.View.GONE) statusTop().toFloat() else 0f
+                        v.y = (startY + dy).coerceIn(minY, (area.height - v.height).toFloat())
                     }
                 }
                 android.view.MotionEvent.ACTION_UP -> {
@@ -237,6 +237,56 @@ class BrowserActivity : Activity() {
             }
             true
         }
+    }
+
+    /**
+     * Browse mode: the address bar on top, under the status bar. App mode: the page runs up under
+     * the status bar (its icons over the page, dark or light to suit); the page itself makes room
+     * for them (app.js: the page pushed down by the status bar's height, a bar pinned to the top
+     * moved down too), told so through the extension's native port.
+     */
+    private fun applyMode(s: GeckoSession) {
+        val app = Tabs.isApp(s)
+        head.visibility = if (app) android.view.View.GONE else android.view.View.VISIBLE
+        menuBtn.visibility = if (app) android.view.View.VISIBLE else android.view.View.GONE
+        showBar(!app)
+        if (app) paintTop(tints[s] ?: android.graphics.Color.WHITE) else paintTop(Ui.BG)
+        tellPage(s)
+        keepButtonIn()
+    }
+
+    private fun statusTop(): Int =
+        window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+
+    private val ports = java.util.WeakHashMap<GeckoSession, org.mozilla.geckoview.WebExtension.Port>()
+
+    private fun tellPage(s: GeckoSession) {
+        val port = ports[s] ?: return
+        runCatching {
+            port.postMessage(org.json.JSONObject().put("app", Tabs.isApp(s)).put("top", statusTop()))
+        }
+    }
+
+    /** The page's side of app mode (app.js) connects here, one port per tab. */
+    private fun listen(t: GeckoSession) {
+        val ext = IrisApp.instance.testExtension ?: return
+        t.webExtensionController.setMessageDelegate(ext, object : org.mozilla.geckoview.WebExtension.MessageDelegate {
+            override fun onConnect(port: org.mozilla.geckoview.WebExtension.Port) {
+                ports[t] = port
+                port.setDelegate(object : org.mozilla.geckoview.WebExtension.PortDelegate {
+                    override fun onDisconnect(port: org.mozilla.geckoview.WebExtension.Port) {
+                        if (ports[t] === port) ports.remove(t)
+                    }
+                })
+                runOnUiThread { tellPage(t) }
+            }
+        }, "iris")
+    }
+
+    /** The ••• button stays out of the status bar's strip. */
+    private fun keepButtonIn() {
+        val min = if (head.visibility == android.view.View.GONE) statusTop().toFloat() else 0f
+        if (menuBtn.y < min) menuBtn.y = min
     }
 
     /** App mode's menu (the ••• button). */
@@ -251,7 +301,7 @@ class BrowserActivity : Activity() {
                     .setPrimaryClip(android.content.ClipData.newPlainText("网址", u))
                 android.widget.Toast.makeText(this@BrowserActivity, "已复制", android.widget.Toast.LENGTH_SHORT).show()
             }
-            row("显示地址栏") { Tabs.setApp(t, false); menuBtn.visibility = android.view.View.GONE; showBar(true); paintTop(Ui.BG) }
+            row("显示地址栏") { Tabs.setApp(t, false); applyMode(t) }
             row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, true) }
             row("关闭", danger = true) { Tabs.close(t) }
         }.show()
@@ -347,6 +397,7 @@ class BrowserActivity : Activity() {
             override fun onFirstContentfulPaint(session: GeckoSession) { if (session === shown) tintSoon(0) }
         }
         t.promptDelegate = Prompts(this)
+        listen(t)
         t.scrollDelegate = object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
                 if (session === shown) { scrolled(scrollY); tintSoon(600) }
