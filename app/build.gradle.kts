@@ -17,21 +17,23 @@ android {
     }
 
     signingConfigs {
-        // A fixed key in the repository, so each new APK installs over the last one.
-        // For the test builds only: a real release gets a key kept out of the repository.
-        create("test") {
-            storeFile = file("../keystore/test.jks")
-            storePassword = "iris-test"
+        // The release key: the keystore is in the repository, locked by a long random password that
+        // lives only in the repository's Actions secret IRIS_KEY_PASSWORD (and the owner's backup).
+        // The same key on every build, so each new APK installs over the last one.
+        create("release") {
+            val pw = System.getenv("IRIS_KEY_PASSWORD")
+                ?: error("IRIS_KEY_PASSWORD is not set: add it under Settings → Secrets and variables → Actions")
+            storeFile = file("../keystore/release.jks")
+            storePassword = pw
             keyAlias = "iris"
-            keyPassword = "iris-test"
+            keyPassword = pw
         }
     }
 
     buildTypes {
-        debug { signingConfig = signingConfigs.getByName("test") }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("test")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

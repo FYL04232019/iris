@@ -24,6 +24,8 @@ jobs:
           gradle-version: '9.3.1'
 
       - name: Build
+        env:
+          IRIS_KEY_PASSWORD: ${{ secrets.IRIS_KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease
 
       - name: Which GeckoView

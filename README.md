@@ -15,4 +15,4 @@
 
 每次推送到 main，GitHub Actions 自动编一个 APK，放在 [Releases](../../releases)。手机打开、下载、安装（要允许「安装未知来源应用」）。
 
-`keystore/test.jks` 是试做版专用的签名，公开在这里只是为了每次新版能直接覆盖安装；正式版换成不公开的签名。
+`keystore/release.jks` 是正式签名，用很长的随机密码锁着；密码只在仓库的 Actions secret `IRIS_KEY_PASSWORD` 和作者自己的备份里，没有它这个文件用不了。
