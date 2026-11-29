@@ -27,10 +27,7 @@ class BrowserActivity : Activity() {
         super.onCreate(savedInstanceState)
         val c = this
         val root = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
-        head = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutTransition = android.animation.LayoutTransition().apply { setDuration(160) }
-        }
+        head = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         bar = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(Ui.dp(c, 12), Ui.dp(c, 8), Ui.dp(c, 12), Ui.dp(c, 8))
@@ -135,25 +132,34 @@ class BrowserActivity : Activity() {
     private val urls = java.util.WeakHashMap<GeckoSession, String>()
     private val titles = java.util.WeakHashMap<GeckoSession, String>()
 
-    /** The address bar in or out (browse mode: out while reading down the page, back on the way up). */
+    /**
+     * The address bar in or out (browse mode: out while reading down the page, back on the way up).
+     * Showing or hiding it resizes the page, which moves the page's scroll position by itself: the
+     * scrolling that follows is not the user's, so it is not counted for a moment after.
+     */
     private fun showBar(on: Boolean) {
         val v = if (on) android.view.View.VISIBLE else android.view.View.GONE
-        if (bar.visibility != v) bar.visibility = v
+        if (bar.visibility == v) return
+        bar.visibility = v
+        quietUntil = android.os.SystemClock.uptimeMillis() + 500
+        moved = 0
     }
 
     private var lastY = 0
     private var moved = 0
+    private var quietUntil = 0L
 
     private fun scrolled(y: Int) {
         val s = shown ?: return
-        if (Tabs.isApp(s) || address.hasFocus()) { lastY = y; return }
         val dy = y - lastY
         lastY = y
-        if (y <= 0) { moved = 0; showBar(true); return }
-        moved = if ((dy > 0) == (moved > 0)) moved + dy else dy
-        val step = Ui.dp(this, 24)
-        if (moved > step) { showBar(false); moved = 0 }
-        else if (moved < -step) { showBar(true); moved = 0 }
+        if (Tabs.isApp(s) || address.hasFocus()) return
+        if (android.os.SystemClock.uptimeMillis() < quietUntil) return
+        if (y <= 0) { showBar(true); return }
+        moved = if (moved == 0 || (dy > 0) == (moved > 0)) moved + dy else dy
+        val step = Ui.dp(this, 48)
+        if (moved > step && bar.visibility == android.view.View.VISIBLE) showBar(false)
+        else if (moved < -step && bar.visibility != android.view.View.VISIBLE) showBar(true)
     }
 
     /** App mode's menu (the ••• button). */
