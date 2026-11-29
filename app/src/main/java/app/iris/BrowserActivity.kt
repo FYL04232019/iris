@@ -58,8 +58,9 @@ class BrowserActivity : Activity() {
         root.addView(bar)
         view = GeckoView(c)
         root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        Ui.keepOutOfBars(root)
+        Ui.fitBars(root, bar, Ui.dp(c, 8))
         setContentView(root)
+        Ui.darkBarIcons(this)
 
         Tabs.onChange = { runOnUiThread { show() } }
         val url = intent.getStringExtra("url") ?: "https://"
@@ -73,7 +74,7 @@ class BrowserActivity : Activity() {
         val s = Tabs.current
         if (s == null) { finish(); return }
         count.text = Tabs.list.size.toString()
-        if (s === shown) return
+        if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
         shown = s
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { backable[session] = canGoBack }

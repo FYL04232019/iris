@@ -18,13 +18,28 @@ object Ui {
     fun dp(c: Context, v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()
 
-    /** Android 15 draws apps under the status and navigation bars: keep the content out from under them. */
-    fun keepOutOfBars(v: android.view.View) {
-        v.setOnApplyWindowInsetsListener { view, insets ->
-            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
-            view.setPadding(view.paddingLeft, bars.top, view.paddingRight, bars.bottom)
+    /**
+     * Android 15 draws apps under the system bars. Like other apps, the backgrounds reach the screen
+     * edges and only the controls move: [top] (whose background fills the status bar) gets the status
+     * bar's height on top of its own [topPad]; at the bottom, [root] makes room only for the keyboard
+     * or a three-button bar. With gesture navigation the page runs to the bottom edge, under the handle.
+     */
+    fun fitBars(root: android.view.View, top: android.view.View, topPad: Int) {
+        val T = android.view.WindowInsets.Type
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = insets.getInsets(T.systemBars())
+            val bottom = maxOf(insets.getInsets(T.ime()).bottom, insets.getInsets(T.tappableElement()).bottom)
+            view.setPadding(bars.left, 0, bars.right, bottom)
+            top.setPadding(top.paddingLeft, bars.top + topPad, top.paddingRight, top.paddingBottom)
             insets
         }
+    }
+
+    /** Our backgrounds are light: dark status and navigation icons. */
+    fun darkBarIcons(a: android.app.Activity) {
+        val A = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        a.window.insetsController?.setSystemBarsAppearance(A, A)
     }
 
     fun round(c: Context, color: Int, radiusDp: Int) = GradientDrawable().apply {

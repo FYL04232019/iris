@@ -41,13 +41,17 @@ object Tabs {
     fun attach(ext: WebExtension) {
         ext.setTabDelegate(object : WebExtension.TabDelegate {
             override fun onNewTab(source: WebExtension, createDetails: WebExtension.CreateTabDetails): GeckoResult<GeckoSession>? {
+                // Unopened: GeckoView opens the session and loads the extension's address itself
+                // (an opened one it refuses, and tabs.create fails with "not supported").
                 val session = GeckoSession()
-                session.open(IrisApp.instance.runtime)
                 watchClose(session, ext)
                 list += session
-                // The new tab's address is ours to load (GeckoView leaves it blank otherwise).
-                createDetails.url?.let { session.loadUri(it) }
-                onChange?.invoke()
+                // Shown once GeckoView has opened it: GeckoView.setSession would open it first.
+                val main = android.os.Handler(android.os.Looper.getMainLooper())
+                fun whenOpen(tries: Int) {
+                    if (session.isOpen || tries == 0) onChange?.invoke() else main.postDelayed({ whenOpen(tries - 1) }, 50)
+                }
+                main.post { whenOpen(100) }
                 return GeckoResult.fromValue(session)
             }
         })
