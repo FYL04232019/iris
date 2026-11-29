@@ -25,10 +25,9 @@ object Ui {
      * or a three-button bar. With gesture navigation the page runs to the bottom edge, under the handle.
      */
     fun fitBars(root: android.view.View, top: android.view.View, topPad: Int) {
-        val T = android.view.WindowInsets.Type
         root.setOnApplyWindowInsetsListener { view, insets ->
-            val bars = insets.getInsets(T.systemBars())
-            val bottom = maxOf(insets.getInsets(T.ime()).bottom, insets.getInsets(T.tappableElement()).bottom)
+            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+            val bottom = maxOf(insets.getInsets(android.view.WindowInsets.Type.ime()).bottom, insets.getInsets(android.view.WindowInsets.Type.tappableElement()).bottom)
             view.setPadding(bars.left, 0, bars.right, bottom)
             top.setPadding(top.paddingLeft, bars.top + topPad, top.paddingRight, top.paddingBottom)
             insets
@@ -37,9 +36,9 @@ object Ui {
 
     /** Our backgrounds are light: dark status and navigation icons. */
     fun darkBarIcons(a: android.app.Activity) {
-        val A = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+        val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
             android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        a.window.insetsController?.setSystemBarsAppearance(A, A)
+        a.window.insetsController?.setSystemBarsAppearance(look, look)
     }
 
     fun round(c: Context, color: Int, radiusDp: Int) = GradientDrawable().apply {
