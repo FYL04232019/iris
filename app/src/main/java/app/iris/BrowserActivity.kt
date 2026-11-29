@@ -70,7 +70,7 @@ class BrowserActivity : Activity() {
         bar.addView(close, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 12) })
         head.addView(bar)
         root.addView(head)
-        view = GeckoView(c).apply { importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES }
+        view = IrisGeckoView(c).apply { importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES }
         val stage = android.widget.FrameLayout(c)
         stage.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
         // App mode: no address bar; this small button brings the menu.
