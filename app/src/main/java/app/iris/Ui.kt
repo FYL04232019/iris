@@ -14,6 +14,8 @@ object Ui {
     val FG = Color.parseColor("#2D3039")
     val MUTED = Color.parseColor("#676A74")
     val ACCENT = Color.parseColor("#057394")
+    val DANGER = Color.parseColor("#B3261E")
+    val FIELD = Color.parseColor("#EEF2F8")
 
     fun dp(c: Context, v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()
@@ -39,6 +41,14 @@ object Ui {
         val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
             android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         a.window.insetsController?.setSystemBarsAppearance(look, look)
+    }
+
+    /** The pressed ripple of a flat button or row. */
+    fun ripple(c: Context): android.graphics.drawable.Drawable {
+        val a = c.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+        val d = a.getDrawable(0)!!
+        a.recycle()
+        return d
     }
 
     fun round(c: Context, color: Int, radiusDp: Int) = GradientDrawable().apply {

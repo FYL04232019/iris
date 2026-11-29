@@ -17,6 +17,7 @@ class BrowserActivity : Activity() {
     private lateinit var view: GeckoView
     private lateinit var address: EditText
     private lateinit var count: TextView
+    private lateinit var star: TextView
     private var shown: GeckoSession? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,6 +44,18 @@ class BrowserActivity : Activity() {
             }
         }
         bar.addView(address, LinearLayout.LayoutParams(0, Ui.dp(c, 36), 1f))
+        // ☆: adds this page to the home page (★ when it is there already: change or remove it).
+        star = Ui.text(c, "☆", 18f, Ui.FG).apply {
+            gravity = android.view.Gravity.CENTER
+            background = Ui.round(c, Ui.CARD, 18)
+            setOnClickListener {
+                val t = Tabs.current ?: return@setOnClickListener
+                val u = urls[t] ?: ""
+                if (u.isBlank() || u.startsWith("about:")) return@setOnClickListener
+                SiteEdit.open(this@BrowserActivity, titles[t] ?: "", u.substringBefore("#iris"), existing = Nav.find(u)) { paintStar() }
+            }
+        }
+        bar.addView(star, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 12) })
         count = Ui.text(c, "1", 12f, Ui.FG, bold = true).apply {
             gravity = android.view.Gravity.CENTER
             background = Ui.round(c, Ui.CARD, 18)
@@ -63,10 +76,13 @@ class BrowserActivity : Activity() {
         Ui.darkBarIcons(this)
 
         Tabs.onChange = { runOnUiThread { show() } }
-        val url = intent.getStringExtra("url") ?: "https://"
+        Nav.load(c)
+        val url = intent.getStringExtra("url")
         // The extension first, so its content script is there from the first page on.
+        // A site opened from the home page is a new tab (the screen coming back after Android
+        // recreated it shows the tabs it had).
         IrisApp.instance.withTestExtension {
-            if (Tabs.list.isEmpty()) Tabs.open(url) else show()
+            if (url != null && (savedInstanceState == null || Tabs.list.isEmpty())) Tabs.open(url) else show()
         }
     }
 
@@ -79,12 +95,46 @@ class BrowserActivity : Activity() {
         shown = s
         // Each tab keeps its own address; switching shows it (switching never reloads the page).
         address.setText(urls[s] ?: "")
+        paintStar()
         view.releaseSession()
         view.setSession(s)
     }
 
     private val backable = java.util.WeakHashMap<GeckoSession, Boolean>()
     private val urls = java.util.WeakHashMap<GeckoSession, String>()
+    private val titles = java.util.WeakHashMap<GeckoSession, String>()
+
+    private fun paintStar() {
+        val u = Tabs.current?.let { urls[it] }
+        star.text = if (Nav.find(u) != null) "★" else "☆"
+        star.setTextColor(if (Nav.find(u) != null) Ui.ACCENT else Ui.FG)
+    }
+
+    // A page's file upload: Android's own picker; [done] gets what was picked (nothing: cancelled).
+    private var picking: ((List<android.net.Uri>) -> Unit)? = null
+
+    fun pickFiles(i: android.content.Intent, done: (List<android.net.Uri>) -> Unit) {
+        picking?.invoke(emptyList())
+        picking = done
+        runCatching { startActivityForResult(i, PICK) }.onFailure { picking = null; done(emptyList()) }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK) return
+        val done = picking ?: return
+        picking = null
+        val out = mutableListOf<android.net.Uri>()
+        if (resultCode == RESULT_OK && data != null) {
+            val clip = data.clipData
+            if (clip != null) for (k in 0 until clip.itemCount) out += clip.getItemAt(k).uri
+            else data.data?.let { out += it }
+        }
+        done(out)
+    }
+
+    companion object { const val PICK = 7 }
 
     /** Follows every tab, on screen or not: whether it can go back, and its address. */
     private fun watch(t: GeckoSession) {
@@ -96,9 +146,13 @@ class BrowserActivity : Activity() {
         t.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 urls[session] = url
-                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url) }
+                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar() }
             }
         }
+        t.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, title: String?) { if (title != null) titles[session] = title }
+        }
+        t.promptDelegate = Prompts(this)
     }
 
     @Deprecated("Deprecated in Java")

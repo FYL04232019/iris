@@ -4,6 +4,8 @@
   if (window.top !== window) return;
   const startedLoading = document.readyState === 'loading';
   const isTestTab = location.hash === '#iris-tab-test';
+  // Only on a page opened from 测试 on the home page (or the test's own new tab).
+  if (!isTestTab && location.hash !== '#iris-test') return;
   const results = {};
 
   const show = () => {
