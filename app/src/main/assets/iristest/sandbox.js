@@ -28,9 +28,23 @@
   addEventListener('error', (e) => globalThis.__irisSay('出错：' + e.message + (e.filename ? '（' + e.filename.split('/').pop() + ':' + e.lineno + '）' : '')));
   addEventListener('unhandledrejection', (e) => globalThis.__irisSay('出错：' + (e.reason && e.reason.message || e.reason)));
   try { new Function('return 1')(); } catch (e) { globalThis.__irisSay('这个页面不许执行脚本代码（' + e.message + '）'); }
+  // What the script itself reports as an error shows too.
+  const origError = console.error.bind(console);
+  console.error = (...args) => {
+    origError(...args);
+    globalThis.__irisSay('脚本报错：' + args.map((a) => (a && a.stack) || (a && a.message) || String(a)).join(' ').slice(0, 400));
+  };
+  // After 5 s: is anything of the script's on the page, and how big (a screen that stays blank).
   setTimeout(() => {
-    const shown = [...(document.body ? document.body.children : [])].some((el) => el.id !== 'iris-said');
-    if (!shown) globalThis.__irisSay('脚本跑了 5 秒，页面上还什么都没有。');
+    const els = [...document.documentElement.children].filter((el) => el.tagName !== 'HEAD' && el.id !== 'iris-said')
+      .flatMap((el) => (el.tagName === 'BODY' ? [...el.children].filter((c) => c.id !== 'iris-said') : [el]));
+    if (!els.length) { globalThis.__irisSay('脚本跑了 5 秒，页面上还什么都没有。'); return; }
+    const r = els[0].getBoundingClientRect();
+    const inner = els[0].shadowRoot ? els[0].shadowRoot.childElementCount : els[0].childElementCount;
+    if (r.width < 2 || r.height < 2 || !inner) {
+      globalThis.__irisSay('脚本放了东西，但看不见：' + els.map((el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')).join('、') +
+        '，大小 ' + Math.round(r.width) + '×' + Math.round(r.height) + '，里面 ' + inner + ' 个元素，标题「' + document.title + '」');
+    }
   }, 5000);
   // Leave no <script> behind: a script may check its page has none (Consora's console does).
   for (const s of [...document.scripts]) s.remove();
