@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Iris test",
-  "version": "0.1",
+  "version": "0.2.1",
   "description": "Checks what the scripts need: injection at the start, a background request with the site's login, code inside the page, tabs.",
   "browser_specific_settings": {
     "gecko": {
