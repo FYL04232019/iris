@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "Iris test",
+  "name": "Iris",
   "version": "0.2.1",
-  "description": "Checks what the scripts need: injection at the start, a background request with the site's login, code inside the page, tabs.",
+  "description": "Iris's own: the userscript engine (Tampermonkey's GM_* functions) and app mode's page side; plus the engine checks (测试).",
   "browser_specific_settings": {
     "gecko": {
       "id": "test@iris.app"
@@ -10,10 +10,11 @@
   },
   "permissions": [
     "<all_urls>",
-    "tabs",
-    "storage",
+    "geckoViewAddons",
     "nativeMessaging",
-    "geckoViewAddons"
+    "storage",
+    "tabs",
+    "unlimitedStorage"
   ],
   "background": {
     "scripts": [
@@ -26,10 +27,10 @@
         "<all_urls>"
       ],
       "js": [
-        "app.js"
+        "iris.js"
       ],
       "run_at": "document_start",
-      "all_frames": false
+      "all_frames": true
     },
     {
       "matches": [

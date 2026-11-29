@@ -23,6 +23,10 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      # GeckoView reinstalls the built-in extension only when its version changes: one per build.
+      - name: Extension version
+        run: sed -i 's/"version": "[^"]*"/"version": "0.1.${{ github.run_number }}"/' app/src/main/assets/iristest/manifest.json
+
       - name: Build
         env:
           IRIS_KEY_PASSWORD: ${{ secrets.IRIS_KEY_PASSWORD }}

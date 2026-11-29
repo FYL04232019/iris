@@ -34,9 +34,39 @@ class IrisApp : Application() {
                 if (ext == null) return@accept
                 testExtension = ext
                 Tabs.attach(ext)
+                talk(ext)
                 waiting.toList().forEach { it(ext) }
                 waiting.clear()
             }, { e -> Log.e("Iris", "test extension not installed", e) })
+    }
+
+    /**
+     * The extension's background page and Iris: it asks for the scripts (sendNativeMessage
+     * {kind:'scripts'}); it keeps a port open, on which Iris says when they changed.
+     */
+    private var background: WebExtension.Port? = null
+
+    private fun talk(ext: WebExtension) {
+        Scripts.load(this)
+        Scripts.onChange = {
+            runCatching { background?.postMessage(org.json.JSONObject().put("kind", "changed")) }
+        }
+        ext.setMessageDelegate(object : WebExtension.MessageDelegate {
+            override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): org.mozilla.geckoview.GeckoResult<Any>? {
+                val kind = (message as? org.json.JSONObject)?.optString("kind")
+                return when (kind) {
+                    "scripts" -> org.mozilla.geckoview.GeckoResult.fromValue(Scripts.toJson())
+                    else -> null
+                }
+            }
+
+            override fun onConnect(port: WebExtension.Port) {
+                background = port
+                port.setDelegate(object : WebExtension.PortDelegate {
+                    override fun onDisconnect(port: WebExtension.Port) { if (background === port) background = null }
+                })
+            }
+        }, "iris")
     }
 
     companion object {

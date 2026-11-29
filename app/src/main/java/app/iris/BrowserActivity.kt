@@ -58,19 +58,26 @@ class BrowserActivity : Activity() {
             background = Ui.round(c, Ui.CARD, 18)
             setOnClickListener { addToHome() }
         }
-        bar.addView(star, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 12) })
+        bar.addView(star, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
         count = Ui.text(c, "1", 12f, Ui.FG, bold = true).apply {
             gravity = android.view.Gravity.CENTER
             background = Ui.round(c, Ui.CARD, 18)
         }
-        bar.addView(count, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 12) })
+        bar.addView(count, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
         // ✕: closes the tab on screen (the one under it comes back; the last one closed, back home).
         val close = Ui.text(c, "✕", 14f, Ui.FG).apply {
             gravity = android.view.Gravity.CENTER
             background = Ui.round(c, Ui.CARD, 18)
             setOnClickListener { Tabs.current?.let { Tabs.close(it) } }
         }
-        bar.addView(close, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 12) })
+        bar.addView(close, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
+        // •••: the same menu as in app mode (and the scripts' menu commands).
+        val more = Ui.text(c, "•••", 11f, Ui.FG, bold = true).apply {
+            gravity = android.view.Gravity.CENTER
+            background = Ui.round(c, Ui.CARD, 18)
+            setOnClickListener { appMenu() }
+        }
+        bar.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
         head.addView(bar)
         root.addView(head)
         view = IrisGeckoView(c).apply { importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES }
@@ -277,8 +284,19 @@ class BrowserActivity : Activity() {
             override fun onConnect(port: org.mozilla.geckoview.WebExtension.Port) {
                 ports[t] = port
                 port.setDelegate(object : org.mozilla.geckoview.WebExtension.PortDelegate {
+                    override fun onPortMessage(message: Any, port: org.mozilla.geckoview.WebExtension.Port) {
+                        val m = message as? org.json.JSONObject ?: return
+                        if (m.optString("kind") == "menu") {
+                            val items = m.optJSONArray("items") ?: org.json.JSONArray()
+                            menus[t] = (0 until items.length()).map { i ->
+                                val o = items.getJSONObject(i)
+                                o.optString("id") to o.optString("name")
+                            }
+                        }
+                    }
+
                     override fun onDisconnect(port: org.mozilla.geckoview.WebExtension.Port) {
-                        if (ports[t] === port) ports.remove(t)
+                        if (ports[t] === port) { ports.remove(t); menus.remove(t) }
                     }
                 })
                 runOnUiThread { tellPage(t) }
@@ -292,23 +310,31 @@ class BrowserActivity : Activity() {
         if (menuBtn.y < min) menuBtn.y = min
     }
 
-    /** App mode's menu (the ••• button). */
+    /** The page's menu (••• in either mode), with the menu commands the page's scripts registered. */
     private fun appMenu() {
         val t = Tabs.current ?: return
         val u = urls[t] ?: ""
+        val app = Tabs.isApp(t)
         Sheet(this, titles[t]?.takeIf { it.isNotBlank() } ?: u).apply {
             note(u)
+            menus[t].orEmpty().forEach { (id, name) ->
+                row(name) { runCatching { ports[t]?.postMessage(org.json.JSONObject().put("kind", "menu-run").put("id", id)) } }
+            }
             row("刷新") { t.reload() }
             row("复制网址") {
                 getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(android.content.ClipData.newPlainText("网址", u))
                 android.widget.Toast.makeText(this@BrowserActivity, "已复制", android.widget.Toast.LENGTH_SHORT).show()
             }
-            row("显示地址栏") { Tabs.setApp(t, false); applyMode(t) }
-            row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, true) }
-            row("关闭", danger = true) { Tabs.close(t) }
+            if (app) row("显示地址栏") { Tabs.setApp(t, false); applyMode(t) }
+            else row("像 App 一样显示") { Tabs.setApp(t, true); applyMode(t) }
+            row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, app) }
+            row("关闭标签", danger = true) { Tabs.close(t) }
         }.show()
     }
+
+    /** Menu commands (GM_registerMenuCommand) the scripts on each tab's page registered: id → name. */
+    private val menus = java.util.WeakHashMap<GeckoSession, List<Pair<String, String>>>()
 
     // (Not inside a TextView's apply: TextView has its own `urls`.)
     private fun addToHome() {
@@ -386,6 +412,16 @@ class BrowserActivity : Activity() {
         if (urls.containsKey(t)) return
         urls[t] = ""
         t.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            // A .user.js link: offered for installing instead of shown as text.
+            override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
+                val uri = request.uri
+                if (Regex("^https?://[^?#]+\\.user\\.js([?#].*)?$", RegexOption.IGNORE_CASE).matches(uri)) {
+                    runOnUiThread { ScriptInstall.fromUrl(this@BrowserActivity, uri) }
+                    return org.mozilla.geckoview.GeckoResult.fromValue(org.mozilla.geckoview.AllowOrDeny.DENY)
+                }
+                return null
+            }
+
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { backable[session] = canGoBack }
         }
         t.progressDelegate = object : GeckoSession.ProgressDelegate {

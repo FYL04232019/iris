@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         col.addView(list, LinearLayout.LayoutParams(-1, -2))
 
         val tools = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER }
-        listOf("新建分组" to { newGroup() }, "导出" to { exportNav() }, "导入" to { importNav() }, "测试" to { test() }).forEach { (l, f) ->
+        listOf("安装脚本" to { ScriptInstall.open(this) { pickScript() } }, "新建分组" to { newGroup() }, "导出" to { exportNav() }, "导入" to { importNav() }, "测试" to { test() }).forEach { (l, f) ->
             tools.addView(Ui.text(c, l, 13f, Ui.ACCENT, bold = true).apply {
                 gravity = Gravity.CENTER
                 setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 12), 0)
@@ -89,9 +89,33 @@ class MainActivity : Activity() {
     private fun go(url: String, app: Boolean = false) =
         startActivity(Intent(this, BrowserActivity::class.java).putExtra("url", url).putExtra("app", app))
 
+    fun refresh() = render()
+
     private fun render() {
         val c = this
         list.removeAllViews()
+        Scripts.load(c)
+        // The scripts first: each one a tile (tap: its sheet).
+        if (Scripts.list.isNotEmpty()) {
+            list.addView(Ui.text(c, "脚本", 13f, Ui.MUTED, bold = true).apply { setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0) },
+                LinearLayout.LayoutParams(-1, Ui.dp(c, 36)).apply { topMargin = Ui.dp(c, 12) })
+            val card = LinearLayout(c).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.round(c, Ui.CARD, 16)
+                setPadding(Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8))
+            }
+            Scripts.list.map { sc ->
+                scriptTile(sc).apply {
+                    setOnClickListener { ScriptInstall.manage(c, sc) { render() } }
+                }
+            }.chunked(4).forEach { chunk ->
+                val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+                chunk.forEach { row.addView(it, LinearLayout.LayoutParams(0, Ui.dp(c, 76), 1f)) }
+                repeat(4 - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f)) }
+                card.addView(row)
+            }
+            list.addView(card, LinearLayout.LayoutParams(-1, -2))
+        }
         Nav.groups.forEachIndexed { gi, g ->
             list.addView(Ui.text(c, g.name, 13f, Ui.MUTED, bold = true).apply {
                 setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0)
@@ -160,6 +184,31 @@ class MainActivity : Activity() {
         return box
     }
 
+    private fun scriptTile(sc: Script): View {
+        val c = this
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = Ui.ripple(c)
+            alpha = if (sc.enabled) 1f else 0.45f
+        }
+        box.addView(Ui.text(c, sc.meta.name.trim().take(1).uppercase(), 17f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.round(c, Ui.ACCENT, 12)
+        }, LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)))
+        box.addView(Ui.text(c, sc.meta.name, 12f, Ui.FG).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0)
+        }, LinearLayout.LayoutParams(-1, Ui.dp(c, 20)).apply { topMargin = Ui.dp(c, 4) })
+        return box
+    }
+
+    private fun pickScript() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), SCRIPT)
+    }
+
     private fun tint(host: String): Int {
         val colors = intArrayOf(0xFF057394.toInt(), 0xFF3B6EA8.toInt(), 0xFF6750A4.toInt(), 0xFF8E4A6C.toInt(), 0xFF2E7D5B.toInt(), 0xFFA0522D.toInt())
         return colors[Math.floorMod(host.hashCode(), colors.size)]
@@ -224,6 +273,9 @@ class MainActivity : Activity() {
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
         when (requestCode) {
+            SCRIPT -> runCatching {
+                contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+            }.onSuccess { ScriptInstall.fromText(this, it, null) }.onFailure { toast("读不了这个文件：${it.message}") }
             EXPORT -> runCatching {
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Nav.toJson().toByteArray()) }
             }.onSuccess { toast("已导出") }.onFailure { toast("导出失败：${it.message}") }
@@ -261,5 +313,6 @@ class MainActivity : Activity() {
     companion object {
         const val EXPORT = 1
         const val IMPORT = 2
+        const val SCRIPT = 3
     }
 }
