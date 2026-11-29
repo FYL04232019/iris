@@ -19,7 +19,7 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
         val s = Sheet(a, prompt.title?.takeIf { it.isNotBlank() } ?: "网页提示")
         s.note(prompt.message ?: "")
         s.buttons("知道了" to { true })
-        s.dialog.setOnDismissListener { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
+        s.onClose { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
         s.show()
         return r
     }
@@ -32,7 +32,7 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
             "取消" to { r.complete(prompt.confirm(PromptDelegate.ButtonPrompt.Type.NEGATIVE)); true },
             "确定" to { r.complete(prompt.confirm(PromptDelegate.ButtonPrompt.Type.POSITIVE)); true },
         )
-        s.dialog.setOnDismissListener { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
+        s.onClose { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
         s.show()
         return r
     }
@@ -46,7 +46,7 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
             "取消" to { r.complete(prompt.dismiss()); true },
             "确定" to { r.complete(prompt.confirm(f.text.toString())); true },
         )
-        s.dialog.setOnDismissListener { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
+        s.onClose { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
         s.show()
         return r
     }
@@ -93,7 +93,7 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
             if (sv.height > max) sv.layoutParams = sv.layoutParams.apply { height = max }
         }
         if (multiple) s.buttons("取消" to { r.complete(prompt.dismiss()); true }, "确定" to { r.complete(prompt.confirm(chosen.toTypedArray())); true })
-        s.dialog.setOnDismissListener { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
+        s.onClose { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
         s.show()
         return r
     }
@@ -123,7 +123,7 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
             "留下" to { r.complete(prompt.confirm(AllowOrDeny.DENY)); true },
             "离开" to { r.complete(prompt.confirm(AllowOrDeny.ALLOW)); true },
         )
-        s.dialog.setOnDismissListener { if (!prompt.isComplete) r.complete(prompt.confirm(AllowOrDeny.DENY)) }
+        s.onClose { if (!prompt.isComplete) r.complete(prompt.confirm(AllowOrDeny.DENY)) }
         s.show()
         return r
     }

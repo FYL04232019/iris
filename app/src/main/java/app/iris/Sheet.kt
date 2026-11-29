@@ -1,15 +1,14 @@
 package app.iris
 
 import android.app.Activity
-import android.app.Dialog
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.Window
+import android.view.KeyEvent
+import android.widget.FrameLayout
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -20,14 +19,28 @@ import android.widget.TextView
  * fields, and the buttons at the bottom right. Tapping outside closes it without doing anything.
  */
 class Sheet(val a: Activity, title: String?) {
-    val dialog = Dialog(a)
+    // Drawn in the screen itself (not a system dialog window): the dim covers the whole screen and
+    // the sheet runs to the bottom edge, under the navigation bar, its content kept above it.
+    private val layer = object : FrameLayout(a) {
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && !imeShown) {
+                if (event.action == KeyEvent.ACTION_UP) close()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+    }
+    private var imeShown = false
     val box = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         val r = Ui.dp(a, 16).toFloat()
         background = GradientDrawable().apply { setColor(Ui.CARD); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
         setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12))
+        isClickable = true  // taps on the sheet stay on it
     }
     private val base = Ui.dp(a, 12)
+    private var closing: (() -> Unit)? = null
+    private var open = false
 
     init {
         if (title != null) box.addView(Ui.text(a, title, 16f, bold = true).apply {
@@ -36,32 +49,41 @@ class Sheet(val a: Activity, title: String?) {
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
     }
 
+    /** Called once when the sheet goes, however it goes (a button, a tap outside, back). */
+    fun onClose(f: () -> Unit) { closing = f }
+
     fun show(): Sheet {
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(box)
-        dialog.setCanceledOnTouchOutside(true)
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setGravity(Gravity.BOTTOM)
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            setDimAmount(0.32f)
-            setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            // Down to the screen's bottom edge, under the navigation bar (the box keeps its content above it).
-            if (android.os.Build.VERSION.SDK_INT >= 30) setDecorFitsSystemWindows(false)
-            navigationBarColor = Color.TRANSPARENT
-        }
-        // Keep the bottom out from under the navigation bar and the keyboard.
-        box.setOnApplyWindowInsetsListener { v, insets ->
-            val b = maxOf(insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom,
-                insets.getInsets(android.view.WindowInsets.Type.ime()).bottom)
-            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, base + b)
+        layer.setBackgroundColor(Color.argb(82, 0, 0, 0))
+        layer.isFocusable = true
+        layer.isFocusableInTouchMode = true
+        layer.setOnClickListener { close() }  // a tap outside the sheet
+        layer.addView(box, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        layer.setOnApplyWindowInsetsListener { _, insets ->
+            val ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+            imeShown = ime > 0
+            val b = maxOf(insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom, ime)
+            box.setPadding(box.paddingLeft, box.paddingTop, box.paddingRight, base + b)
             insets
         }
-        dialog.show()
+        (a.window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
+        layer.requestApplyInsets()
+        layer.requestFocus()
+        layer.alpha = 0f
+        layer.animate().alpha(1f).setDuration(120).start()
+        open = true
         return this
     }
 
-    fun close() = dialog.dismiss()
+    fun close() {
+        if (!open) return
+        open = false
+        a.currentFocus?.let { f ->
+            a.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(f.windowToken, 0)
+        }
+        (layer.parent as? ViewGroup)?.removeView(layer)
+        closing?.invoke()
+        closing = null
+    }
 
     /** A tappable row (44dp). [danger]: in red. */
     fun row(label: String, danger: Boolean = false, onClick: () -> Unit): TextView {
