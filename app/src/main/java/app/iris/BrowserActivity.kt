@@ -74,21 +74,32 @@ class BrowserActivity : Activity() {
         val s = Tabs.current
         if (s == null) { finish(); return }
         count.text = Tabs.list.size.toString()
+        Tabs.list.forEach { watch(it) }
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
         shown = s
-        s.navigationDelegate = object : GeckoSession.NavigationDelegate {
-            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { backable[session] = canGoBack }
-        }
-        s.progressDelegate = object : GeckoSession.ProgressDelegate {
-            override fun onPageStart(session: GeckoSession, url: String) {
-                if (session === Tabs.current) runOnUiThread { address.setText(url) }
-            }
-        }
+        // Each tab keeps its own address; switching shows it (switching never reloads the page).
+        address.setText(urls[s] ?: "")
         view.releaseSession()
         view.setSession(s)
     }
 
     private val backable = java.util.WeakHashMap<GeckoSession, Boolean>()
+    private val urls = java.util.WeakHashMap<GeckoSession, String>()
+
+    /** Follows every tab, on screen or not: whether it can go back, and its address. */
+    private fun watch(t: GeckoSession) {
+        if (urls.containsKey(t)) return
+        urls[t] = ""
+        t.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { backable[session] = canGoBack }
+        }
+        t.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onPageStart(session: GeckoSession, url: String) {
+                urls[session] = url
+                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url) }
+            }
+        }
+    }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
