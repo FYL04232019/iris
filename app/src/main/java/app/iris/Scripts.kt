@@ -22,6 +22,8 @@ class Meta(
     val noframes: Boolean,
     val downloadURL: String?,
     val updateURL: String?,
+    /** @iris-home: the script has a screen of its own (its tile opens it). */
+    val home: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("name", name).put("namespace", namespace).put("version", version).put("description", description)
@@ -63,6 +65,7 @@ class Meta(
                 noframes = "noframes" in many,
                 downloadURL = one["downloadURL"]?.takeIf { it.isNotBlank() },
                 updateURL = one["updateURL"]?.takeIf { it.isNotBlank() },
+                home = "iris-home" in many,
             )
         }
     }

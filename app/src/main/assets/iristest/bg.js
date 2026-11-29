@@ -41,7 +41,7 @@ browser.runtime.onMessage.addListener(async (msg, sender) => {
 // ---------------------------------------------------------------------------------------------
 let scripts = [];
 const cache = new Map(); // script id → its values (loaded once, written through)
-const pages = new Set(); // ports of the pages' iris.js
+const pages = new Map(); // ports of the pages' iris.js → the ids of the scripts running there
 const tabData = new Map(); // tab id → GM_saveTab's object
 const opened = new Map(); // tab id → { port, hid } (GM_openInTab's handle in the page that opened it)
 
@@ -186,7 +186,7 @@ browser.tabs.onRemoved.addListener((tabId) => {
 
 browser.runtime.onConnect.addListener((port) => {
   if (port.name !== 'iris') return;
-  pages.add(port);
+  pages.set(port, new Set());
   port.onDisconnect.addListener(() => pages.delete(port));
   const tabId = port.sender && port.sender.tab ? port.sender.tab.id : -1;
   port.onMessage.addListener(async (m) => {
@@ -198,22 +198,33 @@ browser.runtime.onConnect.addListener((port) => {
         for (const s of scripts) {
           if (!s.enabled || !runsOn(s, m.url) || (!m.top && s.meta.noframes)) continue;
           list.push({ id: s.id, meta: s.meta, code: s.code, values: await values(s.id) });
+          pages.get(port).add(s.id);
         }
         reply(list);
         break;
       }
+      case 'boot-home': {
+        // A script's own page (home.js asks, for the one script it is for).
+        await ready;
+        const s = scripts.find((x) => x.id === m.id && x.enabled);
+        if (!s) { reply([]); break; }
+        pages.get(port).add(s.id);
+        reply([{ id: s.id, meta: { ...s.meta, runAt: 'document-end' }, code: s.code, values: await values(s.id) }]);
+        break;
+      }
       case 'set': {
+        if (!pages.get(port).has(m.id)) break;
         const v = await values(m.id);
         const old = v[m.key];
         if (m.remove) delete v[m.key]; else v[m.key] = m.value;
         await browser.storage.local.set({ ['v:' + m.id]: v });
-        for (const p of pages) {
-          if (p === port) continue;
+        for (const [p, ids] of pages) {
+          if (p === port || !ids.has(m.id)) continue;
           try { p.postMessage({ kind: 'value', id: m.id, key: m.key, old, value: m.remove ? undefined : m.value }); } catch (e) { /* gone */ }
         }
         break;
       }
-      case 'xhr': request(port, m); break;
+      case 'xhr': if (pages.get(port).has(m.id)) request(port, m); break;
       case 'xhr-abort': { const c = requests.get(m.rid); if (c) c.abort(); break; }
       case 'open': {
         try {

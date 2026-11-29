@@ -1,0 +1,31 @@
+'use strict';
+// A script's own page in Iris (its tile on the home screen): home.html#<script id>&top=<status bar, CSS px>.
+// The script runs in a sandboxed frame (sandbox.html): no extension powers, no access to this page;
+// it reaches the background only through here, and only as itself.
+(() => {
+  if (window.top !== window) return; // never inside another page
+  const q = new URLSearchParams(location.hash.slice(1).replace(/^([^&=]+)(&|$)/, 'id=$1$2'));
+  const id = q.get('id') || '';
+  const top = Math.max(0, Number(q.get('top')) || 0);
+  const frame = document.getElementById('f');
+  frame.style.top = top + 'px';
+  frame.style.height = 'calc(100% - ' + top + 'px)';
+  frame.src = 'sandbox.html';
+
+  const bg = browser.runtime.connect({ name: 'iris' });
+  // To the frame: what the background sends, except other scripts' value changes.
+  bg.onMessage.addListener((m) => {
+    if (m && m.kind === 'value' && m.id !== id) return;
+    frame.contentWindow.postMessage(m, '*');
+  });
+  addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const m = e.data;
+    if (!m || typeof m !== 'object') return;
+    // The frame's own colour fills the strip under the status bar.
+    if (m.kind === 'iris-bg') { if (typeof m.color === 'string') document.body.style.background = m.color; return; }
+    if (m.kind === 'boot') { bg.postMessage({ kind: 'boot-home', id, cid: m.cid }); return; }
+    if ('id' in m) m.id = id; // acts only as its own script
+    bg.postMessage(m);
+  });
+})();

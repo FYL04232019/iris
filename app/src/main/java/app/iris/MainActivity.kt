@@ -106,7 +106,9 @@ class MainActivity : Activity() {
             }
             Scripts.list.map { sc ->
                 scriptTile(sc).apply {
-                    setOnClickListener { ScriptInstall.manage(c, sc) { render() } }
+                    // A script with a screen of its own opens it; long press (or any other script): its sheet.
+                    setOnClickListener { if (sc.meta.home && sc.enabled) openHome(sc) else ScriptInstall.manage(c, sc) { render() } }
+                    setOnLongClickListener { ScriptInstall.manage(c, sc) { render() }; true }
                 }
             }.chunked(4).forEach { chunk ->
                 val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
@@ -203,6 +205,14 @@ class MainActivity : Activity() {
             setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0)
         }, LinearLayout.LayoutParams(-1, Ui.dp(c, 20)).apply { topMargin = Ui.dp(c, 4) })
         return box
+    }
+
+    /** A script's own screen: Iris's page for it (the extension's home.html), shown as an app. */
+    private fun openHome(sc: Script) {
+        val base = IrisApp.instance.testExtension?.metaData?.baseUrl ?: run { toast("还没准备好，稍后再点"); return }
+        val px = window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+        val top = Math.round(px / resources.displayMetrics.density)
+        go(base.trimEnd('/') + "/home.html#" + sc.id + "&top=" + top, true)
     }
 
     private fun pickScript() {

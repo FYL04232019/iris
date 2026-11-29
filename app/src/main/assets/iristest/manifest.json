@@ -27,6 +27,7 @@
         "<all_urls>"
       ],
       "js": [
+        "engine.js",
         "iris.js"
       ],
       "run_at": "document_start",
@@ -42,5 +43,11 @@
       "run_at": "document_start",
       "all_frames": false
     }
+  ],
+  "content_security_policy": "script-src 'self' 'unsafe-eval'; object-src 'self'",
+  "web_accessible_resources": [
+    "sandbox.html",
+    "engine.js",
+    "sandbox.js"
   ]
 }

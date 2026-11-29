@@ -1,0 +1,2 @@
+html, body { margin: 0; height: 100%; background: #e8f2fc; overflow: hidden; }
+#f { position: fixed; left: 0; right: 0; bottom: 0; width: 100%; border: 0; }
