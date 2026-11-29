@@ -48,12 +48,7 @@ class BrowserActivity : Activity() {
         star = Ui.text(c, "☆", 18f, Ui.FG).apply {
             gravity = android.view.Gravity.CENTER
             background = Ui.round(c, Ui.CARD, 18)
-            setOnClickListener {
-                val t = Tabs.current ?: return@setOnClickListener
-                val u = urls[t] ?: ""
-                if (u.isBlank() || u.startsWith("about:")) return@setOnClickListener
-                SiteEdit.open(this@BrowserActivity, titles[t] ?: "", u.substringBefore("#iris"), existing = Nav.find(u)) { paintStar() }
-            }
+            setOnClickListener { addToHome() }
         }
         bar.addView(star, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 12) })
         count = Ui.text(c, "1", 12f, Ui.FG, bold = true).apply {
@@ -103,6 +98,14 @@ class BrowserActivity : Activity() {
     private val backable = java.util.WeakHashMap<GeckoSession, Boolean>()
     private val urls = java.util.WeakHashMap<GeckoSession, String>()
     private val titles = java.util.WeakHashMap<GeckoSession, String>()
+
+    // (Not inside a TextView's apply: TextView has its own `urls`.)
+    private fun addToHome() {
+        val t = Tabs.current ?: return
+        val u = urls[t] ?: ""
+        if (u.isBlank() || u.startsWith("about:")) return
+        SiteEdit.open(this, titles[t] ?: "", u.substringBefore("#iris"), existing = Nav.find(u)) { paintStar() }
+    }
 
     private fun paintStar() {
         val u = Tabs.current?.let { urls[it] }
