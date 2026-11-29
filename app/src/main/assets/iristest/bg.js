@@ -45,25 +45,17 @@ const pages = new Map(); // ports of the pages' iris.js → the ids of the scrip
 const tabData = new Map(); // tab id → GM_saveTab's object
 const opened = new Map(); // tab id → { port, hid } (GM_openInTab's handle in the page that opened it)
 
-// The background starts with the extension, before Iris has set up its side: the first asks can
-// fail. Until a list has come, every page asking (boot) tries again; the port is reopened until it holds.
+// The list comes from Iris over a port the background opens (connectNative): Iris sends it as soon
+// as the port opens and again whenever it changes. (Asking with sendNativeMessage did reach Iris,
+// but its reply never came back.) The port is reopened until it holds.
 let loaded = false;
-let lastError = '';
-async function loadScripts() {
-  try {
-    const late = (ms, what) => new Promise((_, no) => setTimeout(() => no(new Error(what)), ms));
-    // A short ping first: tells a message that never arrives from a list too big to come back.
-    const pong = await Promise.race([browser.runtime.sendNativeMessage('iris', { kind: 'ping' }), late(5000, '试通消息 5 秒没回应')]);
-    if (pong !== 'pong' && !(pong && pong.pong)) throw new Error('试通消息回的是 ' + JSON.stringify(pong));
-    const r = await Promise.race([browser.runtime.sendNativeMessage('iris', { kind: 'scripts' }), late(10000, '试通了，但脚本列表 10 秒没回应')]);
-    if (!r || !Array.isArray(r.scripts)) throw new Error('Iris 回的不是脚本列表：' + JSON.stringify(r).slice(0, 80));
-    scripts = r.scripts;
-    loaded = true;
-  } catch (e) {
-    console.error('[Iris] scripts not loaded yet', e);
-    lastError = String((e && e.message) || e);
-    return;
-  }
+let lastError = 'Iris 还没发来脚本列表';
+let gotList;
+let ready = new Promise((resolve) => { gotList = resolve; });
+async function useList(list) {
+  scripts = list;
+  loaded = true;
+  gotList();
   // The values of scripts that were removed go with them.
   const ids = new Set(scripts.map((s) => s.id));
   const all = await browser.storage.local.get(null);
@@ -71,15 +63,20 @@ async function loadScripts() {
   if (gone.length) await browser.storage.local.remove(gone);
   for (const id of [...cache.keys()]) if (!ids.has(id)) cache.delete(id);
 }
-let ready = loadScripts();
-const fresh = async () => { await ready; if (!loaded) { ready = loadScripts(); await ready; } };
+const fresh = async () => {
+  if (loaded) return;
+  await Promise.race([ready, new Promise((r) => setTimeout(r, 8000))]);
+};
 function listenToIris() {
   let port;
-  try { port = browser.runtime.connectNative('iris'); } catch (e) { setTimeout(listenToIris, 1000); return; }
-  port.onMessage.addListener((m) => { if (m && m.kind === 'changed') ready = loadScripts(); });
-  port.onDisconnect.addListener(() => setTimeout(listenToIris, 1000));
-  // Connected (again): the list may have changed meanwhile.
-  ready = loadScripts();
+  try { port = browser.runtime.connectNative('iris'); } catch (e) { lastError = String(e && e.message || e); setTimeout(listenToIris, 1000); return; }
+  port.onMessage.addListener((m) => {
+    if (m && m.kind === 'scripts' && Array.isArray(m.scripts)) useList(m.scripts);
+  });
+  port.onDisconnect.addListener(() => {
+    lastError = '和 Iris 的连接断了' + (port.error ? '：' + port.error.message : '');
+    setTimeout(listenToIris, 1000);
+  });
 }
 listenToIris();
 

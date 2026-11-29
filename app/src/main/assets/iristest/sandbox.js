@@ -39,12 +39,6 @@
     const els = [...document.documentElement.children].filter((el) => el.tagName !== 'HEAD' && el.id !== 'iris-said')
       .flatMap((el) => (el.tagName === 'BODY' ? [...el.children].filter((c) => c.id !== 'iris-said') : [el]));
     if (!els.length) { globalThis.__irisSay('脚本跑了 5 秒，页面上还什么都没有。'); return; }
-    const r = els[0].getBoundingClientRect();
-    const inner = els[0].shadowRoot ? els[0].shadowRoot.childElementCount : els[0].childElementCount;
-    if (r.width < 2 || r.height < 2 || !inner) {
-      globalThis.__irisSay('脚本放了东西，但看不见：' + els.map((el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')).join('、') +
-        '，大小 ' + Math.round(r.width) + '×' + Math.round(r.height) + '，里面 ' + inner + ' 个元素，标题「' + document.title + '」');
-    }
   }, 5000);
   // Leave no <script> behind: a script may check its page has none (Consora's console does).
   for (const s of [...document.scripts]) s.remove();

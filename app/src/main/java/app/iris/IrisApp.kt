@@ -40,42 +40,28 @@ class IrisApp : Application() {
             }, { e -> Log.e("Iris", "test extension not installed", e) })
     }
 
-    /**
-     * The extension's background page and Iris: it asks for the scripts (sendNativeMessage
-     * {kind:'scripts'}); it keeps a port open, on which Iris says when they changed.
-     */
+    /** The extension's background page keeps a port open to Iris; Iris sends the scripts on it. */
     private var background: WebExtension.Port? = null
 
     private fun talk(ext: WebExtension) {
         Scripts.load(this)
-        Scripts.onChange = {
-            runCatching { background?.postMessage(org.json.JSONObject().put("kind", "changed")) }
-        }
+        Scripts.onChange = { sendScripts() }
         ext.setMessageDelegate(object : WebExtension.MessageDelegate {
-            override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): org.mozilla.geckoview.GeckoResult<Any>? {
-                val kind = (message as? org.json.JSONObject)?.optString("kind")
-                // For now: say on screen that the extension's message arrived (to find why replies don't).
-                android.widget.Toast.makeText(this@IrisApp, "Iris 收到扩展消息：$kind", android.widget.Toast.LENGTH_SHORT).show()
-                return try {
-                    when (kind) {
-                        "ping" -> org.mozilla.geckoview.GeckoResult.fromValue(org.json.JSONObject().put("pong", true))
-                        "scripts" -> org.mozilla.geckoview.GeckoResult.fromValue(Scripts.toJson())
-                        else -> null
-                    }
-                } catch (e: Throwable) {
-                    android.widget.Toast.makeText(this@IrisApp, "Iris 回复出错：${e.message}", android.widget.Toast.LENGTH_LONG).show()
-                    org.mozilla.geckoview.GeckoResult.fromException(e)
-                }
-            }
-
             override fun onConnect(port: WebExtension.Port) {
-                android.widget.Toast.makeText(this@IrisApp, "Iris 收到扩展连接", android.widget.Toast.LENGTH_SHORT).show()
                 background = port
                 port.setDelegate(object : WebExtension.PortDelegate {
                     override fun onDisconnect(port: WebExtension.Port) { if (background === port) background = null }
                 })
+                sendScripts()
             }
         }, "iris")
+    }
+
+    /** The scripts, to the extension's background: when it connects and whenever they change. */
+    private fun sendScripts() {
+        val port = background ?: return
+        runCatching { port.postMessage(Scripts.toJson().put("kind", "scripts")) }
+            .onFailure { android.widget.Toast.makeText(this, "脚本没送到扩展：${it.message}", android.widget.Toast.LENGTH_LONG).show() }
     }
 
     companion object {
