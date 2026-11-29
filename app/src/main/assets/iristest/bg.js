@@ -45,13 +45,18 @@ const pages = new Map(); // ports of the pages' iris.js → the ids of the scrip
 const tabData = new Map(); // tab id → GM_saveTab's object
 const opened = new Map(); // tab id → { port, hid } (GM_openInTab's handle in the page that opened it)
 
+// The background starts with the extension, before Iris has set up its side: the first asks can
+// fail. Until a list has come, every page asking (boot) tries again; the port is reopened until it holds.
+let loaded = false;
 async function loadScripts() {
   try {
     const r = await browser.runtime.sendNativeMessage('iris', { kind: 'scripts' });
-    scripts = (r && r.scripts) || [];
+    if (!r || !Array.isArray(r.scripts)) throw new Error('no list');
+    scripts = r.scripts;
+    loaded = true;
   } catch (e) {
-    console.error('[Iris] scripts not loaded', e);
-    scripts = [];
+    console.error('[Iris] scripts not loaded yet', e);
+    return;
   }
   // The values of scripts that were removed go with them.
   const ids = new Set(scripts.map((s) => s.id));
@@ -61,10 +66,16 @@ async function loadScripts() {
   for (const id of [...cache.keys()]) if (!ids.has(id)) cache.delete(id);
 }
 let ready = loadScripts();
-try {
-  const native = browser.runtime.connectNative('iris');
-  native.onMessage.addListener((m) => { if (m && m.kind === 'changed') ready = loadScripts(); });
-} catch (e) { console.error('[Iris] no native port', e); }
+const fresh = async () => { await ready; if (!loaded) { ready = loadScripts(); await ready; } };
+function listenToIris() {
+  let port;
+  try { port = browser.runtime.connectNative('iris'); } catch (e) { setTimeout(listenToIris, 1000); return; }
+  port.onMessage.addListener((m) => { if (m && m.kind === 'changed') ready = loadScripts(); });
+  port.onDisconnect.addListener(() => setTimeout(listenToIris, 1000));
+  // Connected (again): the list may have changed meanwhile.
+  ready = loadScripts();
+}
+listenToIris();
 
 async function values(id) {
   if (!cache.has(id)) {
@@ -193,7 +204,7 @@ browser.runtime.onConnect.addListener((port) => {
     const reply = (result) => { try { port.postMessage({ cid: m.cid, result }); } catch (e) { /* gone */ } };
     switch (m.kind) {
       case 'boot': {
-        await ready;
+        await fresh();
         const list = [];
         for (const s of scripts) {
           if (!s.enabled || !runsOn(s, m.url) || (!m.top && s.meta.noframes)) continue;
@@ -205,7 +216,7 @@ browser.runtime.onConnect.addListener((port) => {
       }
       case 'boot-home': {
         // A script's own page (home.js asks, for the one script it is for).
-        await ready;
+        await fresh();
         const s = scripts.find((x) => x.id === m.id && x.enabled);
         if (!s) { reply([]); break; }
         pages.get(port).add(s.id);
