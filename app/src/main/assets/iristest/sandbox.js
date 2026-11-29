@@ -11,6 +11,27 @@
     postMessage: (m) => parent.postMessage(m, '*'),
     onMessage: { addListener: (f) => listeners.push(f) },
   };
+  // On this page nobody can open the developer tools: what went wrong is written on the page.
+  const said = [];
+  globalThis.__irisSay = (text) => {
+    said.push(String(text));
+    let box = document.getElementById('iris-said');
+    if (!box) {
+      box = document.createElement('pre');
+      box.id = 'iris-said';
+      box.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;margin:0;padding:12px;border-radius:12px;' +
+        'background:#fff3f2;color:#8c1d18;font:13px/1.5 system-ui,sans-serif;white-space:pre-wrap;word-break:break-all;z-index:2147483647';
+      (document.body || document.documentElement).appendChild(box);
+    }
+    box.textContent = said.join('\n');
+  };
+  addEventListener('error', (e) => globalThis.__irisSay('出错：' + e.message + (e.filename ? '（' + e.filename.split('/').pop() + ':' + e.lineno + '）' : '')));
+  addEventListener('unhandledrejection', (e) => globalThis.__irisSay('出错：' + (e.reason && e.reason.message || e.reason)));
+  try { new Function('return 1')(); } catch (e) { globalThis.__irisSay('这个页面不许执行脚本代码（' + e.message + '）'); }
+  setTimeout(() => {
+    const shown = [...(document.body ? document.body.children : [])].some((el) => el.id !== 'iris-said');
+    if (!shown) globalThis.__irisSay('脚本跑了 5 秒，页面上还什么都没有。');
+  }, 5000);
   // Leave no <script> behind: a script may check its page has none (Consora's console does).
   for (const s of [...document.scripts]) s.remove();
   globalThis.__irisEngine(bg, null, true);

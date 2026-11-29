@@ -137,7 +137,10 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
     try {
       const fn = new Function(...names, s.code + '\n//# sourceURL=' + encodeURIComponent(s.meta.name) + '.user.js');
       fn.apply(window, names.map((n) => g[n]));
-    } catch (e) { console.error('[Iris] ' + s.meta.name + ':', e); }
+    } catch (e) {
+      console.error('[Iris] ' + s.meta.name + ':', e);
+      if (home && globalThis.__irisSay) globalThis.__irisSay(s.meta.name + ' 没跑起来：' + (e && e.message || e));
+    }
   };
 
   const whenReady = (s) => {
@@ -153,6 +156,9 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
     document.addEventListener('DOMContentLoaded', () => setTimeout(() => run(s), 0), { once: true });
   };
 
-  call(home ? { kind: 'boot' } : { kind: 'boot', url: location.href, top: isTop }).then((list) => { (list || []).forEach(whenReady); });
+  call(home ? { kind: 'boot' } : { kind: 'boot', url: location.href, top: isTop }).then((list) => {
+    if (home && (!list || !list.length) && globalThis.__irisSay) globalThis.__irisSay('没找到这个脚本，或者它停用了');
+    (list || []).forEach(whenReady);
+  });
 };
 
