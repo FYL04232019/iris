@@ -94,7 +94,7 @@ class BrowserActivity : Activity() {
         view.releaseSession()
         view.setSession(s)
         // GeckoView hands the page's form fields to Android's autofill itself; ours wraps it to
-        // also ask for the fill when a login field gets focus, and to tell what it sees.
+        // also ask for the fill when a login field gets focus.
         val inner = s.autofillDelegate
         if (inner != null && inner !is LoginFill) s.autofillDelegate = LoginFill(inner)
     }
@@ -145,11 +145,9 @@ class BrowserActivity : Activity() {
 
     /**
      * Logins with the phone's password manager (Google's here): GeckoView reports the fields; on a
-     * login field's focus we ask Android to show the fill. A short note on a page with a password
-     * field says whether the phone's autofill is on for Iris (to find out why nothing shows).
+     * login field's focus we ask Android to show the fill (without that nothing showed).
      */
     private inner class LoginFill(private val inner: org.mozilla.geckoview.Autofill.Delegate) : org.mozilla.geckoview.Autofill.Delegate {
-        private val told = java.util.WeakHashMap<GeckoSession, Boolean>()
         private val manager get() = getSystemService(android.view.autofill.AutofillManager::class.java)
 
         /** A field of a page that has a password field somewhere (a login form). */
@@ -166,20 +164,7 @@ class BrowserActivity : Activity() {
         override fun onNodeUpdate(session: GeckoSession, node: org.mozilla.geckoview.Autofill.Node, data: org.mozilla.geckoview.Autofill.NodeData) = inner.onNodeUpdate(session, node, data)
         override fun onNodeBlur(session: GeckoSession, node: org.mozilla.geckoview.Autofill.Node, data: org.mozilla.geckoview.Autofill.NodeData) = inner.onNodeBlur(session, node, data)
 
-        override fun onNodeAdd(session: GeckoSession, node: org.mozilla.geckoview.Autofill.Node, data: org.mozilla.geckoview.Autofill.NodeData) {
-            inner.onNodeAdd(session, node, data)
-            if (session !== shown || told[session] == true || !isLogin(session, node)) return
-            told[session] = true
-            val m = manager
-            // (hasEnabledAutofillServices() only says whether Iris itself is the service: not used.)
-            val service = runCatching { m?.autofillServiceComponentName?.packageName }.getOrNull() ?: "未知"
-            val state = when {
-                m == null || !m.isAutofillSupported -> "这台手机不支持自动填充"
-                !m.isEnabled -> "自动填充对 Iris 是关的（服务：$service）"
-                else -> "自动填充对 Iris 是开的（服务：$service）"
-            }
-            android.widget.Toast.makeText(this@BrowserActivity, "这页有登录框：$state", android.widget.Toast.LENGTH_SHORT).show()
-        }
+        override fun onNodeAdd(session: GeckoSession, node: org.mozilla.geckoview.Autofill.Node, data: org.mozilla.geckoview.Autofill.NodeData) = inner.onNodeAdd(session, node, data)
 
         override fun onNodeFocus(session: GeckoSession, node: org.mozilla.geckoview.Autofill.Node, data: org.mozilla.geckoview.Autofill.NodeData) {
             inner.onNodeFocus(session, node, data)
