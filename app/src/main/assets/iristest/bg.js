@@ -48,14 +48,18 @@ const opened = new Map(); // tab id → { port, hid } (GM_openInTab's handle in 
 // The background starts with the extension, before Iris has set up its side: the first asks can
 // fail. Until a list has come, every page asking (boot) tries again; the port is reopened until it holds.
 let loaded = false;
+let lastError = '';
 async function loadScripts() {
   try {
-    const r = await browser.runtime.sendNativeMessage('iris', { kind: 'scripts' });
-    if (!r || !Array.isArray(r.scripts)) throw new Error('no list');
+    const ask = browser.runtime.sendNativeMessage('iris', { kind: 'scripts' });
+    const late = new Promise((_, no) => setTimeout(() => no(new Error('Iris 5 秒没回应')), 5000));
+    const r = await Promise.race([ask, late]);
+    if (!r || !Array.isArray(r.scripts)) throw new Error('Iris 回的不是脚本列表：' + JSON.stringify(r).slice(0, 80));
     scripts = r.scripts;
     loaded = true;
   } catch (e) {
     console.error('[Iris] scripts not loaded yet', e);
+    lastError = String((e && e.message) || e);
     return;
   }
   // The values of scripts that were removed go with them.
@@ -217,8 +221,9 @@ browser.runtime.onConnect.addListener((port) => {
       case 'boot-home': {
         // A script's own page (home.js asks, for the one script it is for).
         await fresh();
+        if (!loaded) { reply({ error: '拿不到脚本列表：' + lastError }); break; }
         const s = scripts.find((x) => x.id === m.id && x.enabled);
-        if (!s) { reply([]); break; }
+        if (!s) { reply({ error: '列表里有 ' + scripts.length + ' 个脚本，没有这一个（' + m.id + '），或者它停用了' }); break; }
         pages.get(port).add(s.id);
         reply([{ id: s.id, meta: { ...s.meta, runAt: 'document-end' }, code: s.code, values: await values(s.id) }]);
         break;

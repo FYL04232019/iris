@@ -156,9 +156,15 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
     document.addEventListener('DOMContentLoaded', () => setTimeout(() => run(s), 0), { once: true });
   };
 
+  const say = (t) => { if (home && globalThis.__irisSay) globalThis.__irisSay(t); };
+  let answered = false;
+  if (home) setTimeout(() => { if (!answered) say('后台 8 秒没回应（脚本没拿到）'); }, 8000);
   call(home ? { kind: 'boot' } : { kind: 'boot', url: location.href, top: isTop }).then((list) => {
-    if (home && (!list || !list.length) && globalThis.__irisSay) globalThis.__irisSay('没找到这个脚本，或者它停用了');
-    (list || []).forEach(whenReady);
+    answered = true;
+    if (list && list.error) { say(list.error); return; }
+    if (home && (!list || !list.length)) say('没找到这个脚本，或者它停用了');
+    if (home && list && list.length) say('已拿到脚本，开始运行：' + list.map((x) => x.meta.name + ' ' + (x.code || '').length + ' 字').join('、'));
+    (Array.isArray(list) ? list : []).forEach(whenReady);
   });
 };
 
