@@ -25,7 +25,9 @@ jobs:
 
       # GeckoView reinstalls the built-in extension only when its version changes: one per build.
       - name: Extension version
-        run: sed -i 's/"version": "[^"]*"/"version": "0.1.${{ github.run_number }}"/' app/src/main/assets/iristest/manifest.json
+        run: |
+          sed -i 's/"version": "[^"]*"/"version": "0.1.${{ github.run_number }}"/' app/src/main/assets/iristest/manifest.json
+          grep '"version"' app/src/main/assets/iristest/manifest.json
 
       - name: Build
         env:
