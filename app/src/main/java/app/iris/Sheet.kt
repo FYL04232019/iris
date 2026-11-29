@@ -46,6 +46,9 @@ class Sheet(val a: Activity, title: String?) {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             setDimAmount(0.32f)
             setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            // Down to the screen's bottom edge, under the navigation bar (the box keeps its content above it).
+            if (android.os.Build.VERSION.SDK_INT >= 30) setDecorFitsSystemWindows(false)
+            navigationBarColor = Color.TRANSPARENT
         }
         // Keep the bottom out from under the navigation bar and the keyboard.
         box.setOnApplyWindowInsetsListener { v, insets ->

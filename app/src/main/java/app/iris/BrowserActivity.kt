@@ -74,15 +74,14 @@ class BrowserActivity : Activity() {
         val stage = android.widget.FrameLayout(c)
         stage.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
         // App mode: no address bar; this small button brings the menu.
+        // It can be dragged anywhere (a site may have its own button where it sits); it stays there.
         menuBtn = Ui.text(c, "•••", 11f, android.graphics.Color.WHITE, bold = true).apply {
             gravity = android.view.Gravity.CENTER
             background = Ui.round(c, 0x66000000, 16)
             visibility = android.view.View.GONE
-            setOnClickListener { appMenu() }
         }
-        stage.addView(menuBtn, android.widget.FrameLayout.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32), android.view.Gravity.TOP or android.view.Gravity.END).apply {
-            topMargin = Ui.dp(c, 8); rightMargin = Ui.dp(c, 8)
-        })
+        stage.addView(menuBtn, android.widget.FrameLayout.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32), android.view.Gravity.TOP or android.view.Gravity.START))
+        draggable(menuBtn, stage)
         root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         Ui.fitBars(root, head, 0)
         setContentView(root)
@@ -117,6 +116,7 @@ class BrowserActivity : Activity() {
         val app = Tabs.isApp(s)
         menuBtn.visibility = if (app) android.view.View.VISIBLE else android.view.View.GONE
         showBar(!app)
+        if (app) tints[s]?.let { paintTop(it) } ?: paintTop(Ui.BG) else paintTop(Ui.BG)
         // Each tab keeps its own address; switching shows it (switching never reloads the page).
         address.setText(urls[s] ?: "")
         paintStar()
@@ -162,6 +162,83 @@ class BrowserActivity : Activity() {
         else if (moved < -step && bar.visibility != android.view.View.VISIBLE) showBar(true)
     }
 
+    // App mode: the status bar takes the colour of the top of the page (as Chrome's app windows
+    // do), with dark or light icons to suit; the page is read from what is on screen.
+    private val tints = java.util.WeakHashMap<GeckoSession, Int>()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tintNow = Runnable { sampleTop() }
+
+    private fun tintSoon(delay: Long) {
+        val s = shown ?: return
+        if (!Tabs.isApp(s)) return
+        main.removeCallbacks(tintNow)
+        main.postDelayed(tintNow, delay)
+    }
+
+    private fun sampleTop() {
+        val s = shown ?: return
+        if (!Tabs.isApp(s) || view.width == 0) return
+        view.capturePixels().accept({ bmp ->
+            if (bmp == null || shown !== s) return@accept
+            val rows = minOf(4, bmp.height)
+            var r = 0L; var g = 0L; var b = 0L; var n = 0
+            val step = maxOf(1, bmp.width / 64)
+            for (y in 0 until rows) {
+                var x = 0
+                while (x < bmp.width) {
+                    val px = bmp.getPixel(x, y)
+                    r += android.graphics.Color.red(px); g += android.graphics.Color.green(px); b += android.graphics.Color.blue(px); n++
+                    x += step
+                }
+            }
+            if (n == 0) return@accept
+            val color = android.graphics.Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+            tints[s] = color
+            runOnUiThread { if (shown === s && Tabs.isApp(s)) paintTop(color) }
+        }, { })
+    }
+
+    private fun paintTop(color: Int) {
+        head.setBackgroundColor(color)
+        val light = android.graphics.Color.luminance(color) > 0.5f
+        val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+        window.insetsController?.setSystemBarsAppearance(if (light) look else 0, look)
+    }
+
+    /** A small button that can be dragged; a tap opens the menu; where it was left is kept. */
+    private fun draggable(btn: android.view.View, area: android.view.View) {
+        val prefs = getSharedPreferences("iris", MODE_PRIVATE)
+        area.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (area.width == 0) return@addOnLayoutChangeListener
+            btn.x = prefs.getFloat("menuX", 1f) * (area.width - btn.width)
+            btn.y = prefs.getFloat("menuY", 0.62f) * (area.height - btn.height)
+        }
+        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f; var downY = 0f; var startX = 0f; var startY = 0f; var dragging = false
+        btn.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; startX = v.x; startY = v.y; dragging = false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX; val dy = e.rawY - downY
+                    if (!dragging && Math.hypot(dx.toDouble(), dy.toDouble()) > slop) dragging = true
+                    if (dragging) {
+                        v.x = (startX + dx).coerceIn(0f, (area.width - v.width).toFloat())
+                        v.y = (startY + dy).coerceIn(0f, (area.height - v.height).toFloat())
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (dragging) prefs.edit()
+                        .putFloat("menuX", v.x / maxOf(1, area.width - v.width))
+                        .putFloat("menuY", v.y / maxOf(1, area.height - v.height)).apply()
+                    else appMenu()
+                }
+            }
+            true
+        }
+    }
+
     /** App mode's menu (the ••• button). */
     private fun appMenu() {
         val t = Tabs.current ?: return
@@ -174,7 +251,7 @@ class BrowserActivity : Activity() {
                     .setPrimaryClip(android.content.ClipData.newPlainText("网址", u))
                 android.widget.Toast.makeText(this@BrowserActivity, "已复制", android.widget.Toast.LENGTH_SHORT).show()
             }
-            row("显示地址栏") { Tabs.setApp(t, false); menuBtn.visibility = android.view.View.GONE; showBar(true) }
+            row("显示地址栏") { Tabs.setApp(t, false); menuBtn.visibility = android.view.View.GONE; showBar(true); paintTop(Ui.BG) }
             row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, true) }
             row("关闭", danger = true) { Tabs.close(t) }
         }.show()
@@ -259,6 +336,7 @@ class BrowserActivity : Activity() {
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { backable[session] = canGoBack }
         }
         t.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onPageStop(session: GeckoSession, success: Boolean) { if (session === shown) tintSoon(300) }
             override fun onPageStart(session: GeckoSession, url: String) {
                 urls[session] = url
                 if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) }
@@ -266,11 +344,12 @@ class BrowserActivity : Activity() {
         }
         t.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) { if (title != null) titles[session] = title }
+            override fun onFirstContentfulPaint(session: GeckoSession) { if (session === shown) tintSoon(0) }
         }
         t.promptDelegate = Prompts(this)
         t.scrollDelegate = object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
-                if (session === shown) scrolled(scrollY)
+                if (session === shown) { scrolled(scrollY); tintSoon(600) }
             }
         }
     }
