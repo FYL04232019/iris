@@ -121,7 +121,7 @@ class Sheet(val a: Activity, title: String?) {
     /** One of several, as a row of chips; returns a getter for the chosen index. */
     fun choose(options: List<String>, chosen: Int): () -> Int {
         var at = chosen.coerceIn(0, maxOf(0, options.size - 1))
-        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         val chips = options.mapIndexed { i, o ->
             Ui.text(a, o, 13f).apply {
                 gravity = Gravity.CENTER
@@ -145,7 +145,7 @@ class Sheet(val a: Activity, title: String?) {
 
     /** The buttons, right-aligned; the last is the main one. A button returning false keeps the sheet. [left]: one more on the left. */
     fun buttons(vararg b: Pair<String, () -> Boolean>, left: Pair<String, () -> Unit>? = null) {
-        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
         if (left != null) row.addView(Ui.text(a, left.first, 14f, Ui.DANGER, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0)

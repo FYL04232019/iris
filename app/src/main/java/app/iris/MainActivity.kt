@@ -55,7 +55,7 @@ class MainActivity : Activity() {
         list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         col.addView(list, LinearLayout.LayoutParams(-1, -2))
 
-        val tools = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val tools = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER }
         listOf("新建分组" to { newGroup() }, "导出" to { exportNav() }, "导入" to { importNav() }, "测试" to { test() }).forEach { (l, f) ->
             tools.addView(Ui.text(c, l, 13f, Ui.ACCENT, bold = true).apply {
                 gravity = Gravity.CENTER
@@ -106,7 +106,7 @@ class MainActivity : Activity() {
             val tiles = g.sites.map { s -> tile(s.title, s.url, { go(s.url, s.app) }, { siteMenu(g, s) }) } +
                 tile("添加", null, { SiteEdit.open(c, "", "", gi) { render() } }, null)
             tiles.chunked(4).forEach { chunk ->
-                val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+                val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
                 chunk.forEach { row.addView(it, LinearLayout.LayoutParams(0, Ui.dp(c, 76), 1f)) }
                 repeat(4 - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f)) }
                 card.addView(row)
