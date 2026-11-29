@@ -171,11 +171,12 @@ class BrowserActivity : Activity() {
             if (session !== shown || told[session] == true || !isLogin(session, node)) return
             told[session] = true
             val m = manager
+            // (hasEnabledAutofillServices() only says whether Iris itself is the service: not used.)
+            val service = runCatching { m?.autofillServiceComponentName?.packageName }.getOrNull() ?: "未知"
             val state = when {
                 m == null || !m.isAutofillSupported -> "这台手机不支持自动填充"
-                !m.hasEnabledAutofillServices() -> "手机的自动填充服务没有对 Iris 开启"
-                !m.isEnabled -> "自动填充服务对 Iris 停用了"
-                else -> "已交给手机的自动填充"
+                !m.isEnabled -> "自动填充对 Iris 是关的（服务：$service）"
+                else -> "自动填充对 Iris 是开的（服务：$service）"
             }
             android.widget.Toast.makeText(this@BrowserActivity, "这页有登录框：$state", android.widget.Toast.LENGTH_SHORT).show()
         }
