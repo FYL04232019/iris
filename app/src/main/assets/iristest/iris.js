@@ -62,7 +62,9 @@
       'height:' + (top / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
     veilInner.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
       '-webkit-backdrop-filter:blur(' + (20 / k) + 'px);backdrop-filter:blur(' + (20 / k) + 'px)';
-    veilTint.style.cssText = 'position:absolute;inset:0;pointer-events:none;' +
+    // The tint reaches past the sides too: the width the page reports can fall a few pixels short of
+    // the screen, which left a lighter sliver at the right.
+    veilTint.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
       'background:color-mix(in srgb,' + pageColor() + ' 85%,transparent)';
   };
   let placing = 0;
