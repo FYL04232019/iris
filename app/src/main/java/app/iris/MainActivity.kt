@@ -140,23 +140,22 @@ class MainActivity : Activity() {
         if (only != null) {
             val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
             bar.addView(Ui.text(c, "筛选", 13f, textMuted(), bold = true).apply { shade(this) })
-            bar.addView(Tags.chip(c, "$only  ✕").apply {
-                val (bg, fg) = Tags.colorsOf(only)
-                background = Ui.round(c, bg, 12); setTextColor(fg)
-                setOnClickListener { filter = null; render() }
-            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = Ui.dp(c, 8) })
-            list.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 16) })
+            val (pill, parts) = Tags.pill(c, listOf(only))
+            parts[0].text = "$only  ✕"
+            parts[0].setOnClickListener { filter = null; render() }
+            bar.addView(pill, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = Ui.dp(c, 8) })
+            list.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 20) })
         }
         // Then the blocks: a row of tags as the heading (tap a tag: show only it; long press: the
         // block's sheet; drag: move the block), its sites under it. Untagged sites come first, bare.
         val cols = Look.columns(c)
         Nav.sections().filter { only == null || only in it.tags }.forEach { sec ->
             if (sec.tags.isNotEmpty()) {
-                val head = Tags.Flow(c).apply { setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 4)) }
-                val chips = sec.tags.map { t -> Tags.chip(c, t).apply { setOnClickListener { filter = t; render(); scroll.scrollTo(0, 0) } } }
-                chips.forEach { head.addView(it) }
-                hold(head, Slot(head, section = sec.key), chips) { sectionMenu(sec) }
-                list.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 16) })
+                val (pill, parts) = Tags.pill(c, sec.tags)
+                parts.forEachIndexed { i, p -> p.setOnClickListener { filter = sec.tags[i]; render(); scroll.scrollTo(0, 0) } }
+                val head = FrameLayout(c).apply { addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)) }
+                hold(head, Slot(head, section = sec.key), parts) { sectionMenu(sec) }
+                list.addView(head, LinearLayout.LayoutParams(-1, Ui.dp(c, 26)).apply { topMargin = Ui.dp(c, 28); bottomMargin = Ui.dp(c, 6) })
             } else if (Scripts.list.isNotEmpty()) list.addView(View(c), LinearLayout.LayoutParams(-1, Ui.dp(c, 12)))
             val views = sec.sites.map { st ->
                 (if (cols == 0) tile(st.title, st.url, { go(st.url, st.app) }, null) else strip(st, cols)).also { v ->
@@ -195,7 +194,7 @@ class MainActivity : Activity() {
             val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             chunk.forEachIndexed { k, v -> row.addView(v, LinearLayout.LayoutParams(0, h, 1f).apply { if (k > 0) leftMargin = gap }) }
             repeat(cols - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = gap }) }
-            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) Ui.dp(c, 4) else gap })
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) Ui.dp(c, 6) else gap })
         }
     }
 
@@ -610,9 +609,9 @@ class MainActivity : Activity() {
     private fun sectionMenu(sec: Section) {
         val a = this
         val s = Sheet(a, null)
-        val head = Tags.Flow(a)
-        sec.tags.forEach { t -> head.addView(Tags.chip(a, t).apply { setOnClickListener { s.close(); Tags.edit(a, t) { render() } } }) }
-        s.box.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 4) })
+        val (head, parts) = Tags.pill(a, sec.tags)
+        parts.forEachIndexed { i, p -> p.setOnClickListener { s.close(); Tags.edit(a, sec.tags[i]) { render() } } }
+        s.box.addView(head, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = Ui.dp(a, 8) })
         s.note("${sec.sites.size} 个站点。点上面的标签：改名、换色。")
         s.row("改这个版块的标签") { blockTags(sec) }
         s.show()

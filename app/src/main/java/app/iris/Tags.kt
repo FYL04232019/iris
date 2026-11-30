@@ -33,6 +33,30 @@ object Tags {
         }
     }
 
+    /**
+     * Several tags as one capsule: each tag a segment in its own colour, joined, rounded only at the
+     * two ends. Returns the capsule and its segments (each can take its own tap).
+     */
+    fun pill(c: Context, tags: List<String>): Pair<View, List<TextView>> {
+        val r = Ui.dp(c, 13).toFloat()
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+        val parts = tags.mapIndexed { i, t ->
+            val (bg, fg) = colorsOf(t)
+            Ui.text(c, t, 12f, fg, bold = true).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setPadding(Ui.dp(c, if (i == 0) 12 else 9), 0, Ui.dp(c, if (i == tags.size - 1) 12 else 9), 0)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(bg)
+                    val l = if (i == 0) r else 0f
+                    val e = if (i == tags.size - 1) r else 0f
+                    cornerRadii = floatArrayOf(l, l, e, e, e, e, l, l)
+                }
+            }.also { row.addView(it, LinearLayout.LayoutParams(-2, Ui.dp(c, 26))) }
+        }
+        return row to parts
+    }
+
     /** Children left to right, on to the next line when full. */
     class Flow(c: Context, private val gap: Int = Ui.dp(c, 6)) : ViewGroup(c) {
         override fun onMeasure(w: Int, h: Int) {
