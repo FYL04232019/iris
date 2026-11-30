@@ -34,14 +34,30 @@
       veilInner = document.createElement('div');
       root.appendChild(veilInner);
     }
-    veil.style.cssText = 'all:initial;position:fixed;left:0;right:0;top:0;height:' + (top + 12) + 'px;' +
-      'z-index:2147483647;pointer-events:none;display:block;contain:strict';
-    veilInner.style.cssText = 'position:absolute;inset:0;pointer-events:none;' +
-      '-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);' +
-      'background:color-mix(in srgb,' + pageColor() + ' 72%,transparent);' +
-      'mask-image:linear-gradient(to bottom,#000 calc(100% - 12px),transparent)';
     if (!veil.isConnected) document.documentElement.appendChild(veil);
+    place();
   };
+  // Sized to the screen, not the page: a page made for computers is shown zoomed out (or the user
+  // zooms), and its CSS pixels are then smaller than the screen's. The strip follows what is shown.
+  const place = () => {
+    if (!veil) return;
+    const vv = window.visualViewport;
+    const k = vv && vv.scale > 0 ? vv.scale : 1;
+    const x = vv ? vv.offsetLeft : 0, y = vv ? vv.offsetTop : 0, w = vv ? vv.width : innerWidth;
+    const fade = 12 / k;
+    veil.style.cssText = 'all:initial;position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;' +
+      'height:' + ((top + 12) / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:strict';
+    veilInner.style.cssText = 'position:absolute;inset:0;pointer-events:none;' +
+      '-webkit-backdrop-filter:blur(' + (12 / k) + 'px);backdrop-filter:blur(' + (12 / k) + 'px);' +
+      'background:color-mix(in srgb,' + pageColor() + ' 72%,transparent);' +
+      'mask-image:linear-gradient(to bottom,#000 calc(100% - ' + fade + 'px),transparent)';
+  };
+  let placing = 0;
+  const placeSoon = () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; place(); }); };
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', placeSoon);
+    visualViewport.addEventListener('scroll', placeSoon);
+  }
 
   const css = () => {
     frost();
