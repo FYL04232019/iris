@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed icon (Android 13+): one colour; the eyeball with the pupil cut out, the glint left in. -->
+<!-- Themed icon (Android 13+): one colour; the ball's outer band and its pupil, sized as the picture. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M24,54 a30,30 0 1,0 60,0 a30,30 0 1,0 -60,0 Z M48,47 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0 Z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M62,43 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 Z"/>
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M25.20,54.00 a28.80,28.80 0 1,0 57.60,0 a28.80,28.80 0 1,0 -57.60,0 Z M34.99,54.00 a19.01,19.01 0 1,0 38.02,0 a19.01,19.01 0 1,0 -38.02,0 Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M48.15,48.38 a8.93,8.93 0 1,0 17.86,0 a8.93,8.93 0 1,0 -17.86,0 Z"/>
 </vector>
