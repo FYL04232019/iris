@@ -54,6 +54,34 @@ object Icons {
         }
     }
 
+    private val colors = HashMap<String, Int?>()
+
+    /**
+     * A site's colour, from its icon: the commonest clear colour in it (near-white and see-through
+     * pixels left out), or null when the icon has none.
+     */
+    fun colorOf(url: String, bmp: Bitmap): Int? {
+        val host = host(url)
+        if (colors.containsKey(host)) return colors[host]
+        val small = Bitmap.createScaledBitmap(bmp, 24, 24, true)
+        val count = HashMap<Int, Int>()
+        for (y in 0 until small.height) for (x in 0 until small.width) {
+            val p = small.getPixel(x, y)
+            if (android.graphics.Color.alpha(p) < 160) continue
+            val r = android.graphics.Color.red(p); val g = android.graphics.Color.green(p); val b = android.graphics.Color.blue(p)
+            if (r > 230 && g > 230 && b > 230) continue
+            val key = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+            val sat = maxOf(r, g, b) - minOf(r, g, b)
+            count[key] = (count[key] ?: 0) + 1 + sat / 48   // a little weight to colour over grey
+        }
+        val best = count.maxByOrNull { it.value }?.key
+        val c = best?.let {
+            android.graphics.Color.rgb(((it shr 8) and 15) * 17, ((it shr 4) and 15) * 17, (it and 15) * 17)
+        }
+        colors[host] = c
+        return c
+    }
+
     /** Forget a site's icon (to fetch it again). */
     fun forget(c: Context, url: String) {
         val host = host(url)

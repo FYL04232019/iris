@@ -28,6 +28,10 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
+    private lateinit var more: TextView
+    private lateinit var outer: FrameLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var backdrop: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,17 +58,20 @@ class MainActivity : Activity() {
         // The search box, and ⋯ beside it for what is seldom used (export, import, the engine checks).
         val top = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
         top.addView(search, LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1f))
-        top.addView(Ui.text(c, "⋯", 18f, Ui.FG, bold = true).apply {
+        more = Ui.text(c, "⋯", 18f, Ui.FG, bold = true).apply {
             gravity = Gravity.CENTER
             background = Ui.round(c, Ui.CARD, 22)
             setOnClickListener { moreMenu() }
-        }, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
+        }
+        top.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
         col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)))
         list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         col.addView(list, LinearLayout.LayoutParams(-1, -2))
 
-        val scroll = ScrollView(c).apply { isFillViewport = true; addView(col) }
-        val outer = FrameLayout(c).apply { setBackgroundColor(Ui.BG); addView(scroll) }
+        scroll = ScrollView(c).apply { isFillViewport = true; addView(col) }
+        // The background picture (外观 → 自选图片) sits behind everything.
+        backdrop = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
+        outer = FrameLayout(c).apply { setBackgroundColor(Ui.BG); addView(backdrop, FrameLayout.LayoutParams(-1, -1)); addView(scroll) }
         // + (bottom right, Material 3's FAB one size down): add a site, install an app, a new group.
         val fab = Ui.text(c, "+", 26f, Color.WHITE).apply {
             gravity = Gravity.CENTER
@@ -86,6 +93,7 @@ class MainActivity : Activity() {
         Ui.fitBars(outer, col, col.paddingTop)
         setContentView(outer)
         Ui.darkBarIcons(this)
+        applyLook()
 
         IrisApp.instance.withTestExtension { }
     }
@@ -106,32 +114,51 @@ class MainActivity : Activity() {
 
     fun refresh() = render()
 
+    /** What can be long-pressed and dragged on the page, as last laid out (for finding where a drag is). */
+    private class Slot(val view: View, val group: Group? = null, val site: Site? = null, val script: Script? = null)
+    private val slots = mutableListOf<Slot>()
+
     private fun render() {
         val c = this
         list.removeAllViews()
+        slots.clear()
         Scripts.load(c)
         // The apps first, right under the search box, with no heading (as a phone's top row).
         if (Scripts.list.isNotEmpty()) {
             grid(Scripts.list.map { sc ->
-                scriptTile(sc).apply {
+                scriptTile(sc).also { v ->
                     // An app with a screen of its own opens it; long press (or any other): its sheet.
-                    setOnClickListener { if (sc.meta.home && sc.enabled) openHome(sc) else ScriptInstall.manage(c, sc) { render() } }
-                    setOnLongClickListener { ScriptInstall.manage(c, sc) { render() }; true }
+                    v.setOnClickListener { if (sc.meta.home && sc.enabled) openHome(sc) else ScriptInstall.manage(c, sc) { render() } }
+                    hold(v, Slot(v, script = sc)) { ScriptInstall.manage(c, sc) { render() } }
                 }
             }, Ui.dp(c, 16))
         }
-        // Then the groups: a small heading (long press: the group's sheet), its sites under it on the
-        // page itself (no card); an empty group keeps its heading, so it can still be found.
+        // Then the groups: a small heading (long press: the group's sheet; drag: move the group),
+        // its sites under it on the page itself; an empty group keeps its heading.
+        val cols = Look.columns(c)
         Nav.groups.forEach { g ->
-            list.addView(Ui.text(c, g.name, 13f, Ui.MUTED, bold = true).apply {
+            val head = Ui.text(c, g.name, 13f, textMuted(), bold = true).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0)
-                setOnLongClickListener { groupMenu(g); true }
                 setOnClickListener { }
-            }, LinearLayout.LayoutParams(-1, Ui.dp(c, 32)).apply { topMargin = Ui.dp(c, 16) })
-            grid(g.sites.map { s -> tile(s.title, s.url, { go(s.url, s.app) }, { siteMenu(g, s) }) }, 0)
+                shade(this)
+            }
+            hold(head, Slot(head, group = g)) { groupMenu(g) }
+            list.addView(head, LinearLayout.LayoutParams(-1, Ui.dp(c, 32)).apply { topMargin = Ui.dp(c, 16) })
+            val views = g.sites.map { st ->
+                (if (cols == 0) tile(st.title, st.url, { go(st.url, st.app) }, null) else strip(st, cols)).also { v ->
+                    if (cols != 0) v.setOnClickListener { go(st.url, st.app) }
+                    hold(v, Slot(v, group = g, site = st)) { siteMenu(g, st) }
+                }
+            }
+            if (cols == 0) grid(views, 0) else stripRows(views, cols)
         }
+        // While something is dragged, its place shows faintly where it now sits.
+        drag?.let { d -> slots.firstOrNull { it.same(d.slot) }?.view?.alpha = 0.25f }
     }
+
+    private fun Slot.same(o: Slot) =
+        (site != null && site === o.site) || (script != null && script === o.script) || (site == null && script == null && group != null && group === o.group)
 
     /** Tiles four to a row. */
     private fun grid(tiles: List<View>, top: Int) {
@@ -144,8 +171,319 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Strips [cols] to a row. */
+    private fun stripRows(strips: List<View>, cols: Int) {
+        val c = this
+        val gap = Ui.dp(c, if (cols == 3) 6 else 8)
+        val h = Ui.dp(c, if (cols == 3) 40 else 48)
+        strips.chunked(cols).forEachIndexed { i, chunk ->
+            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+            chunk.forEachIndexed { k, v -> row.addView(v, LinearLayout.LayoutParams(0, h, 1f).apply { if (k > 0) leftMargin = gap }) }
+            repeat(cols - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = gap }) }
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) Ui.dp(c, 4) else gap })
+        }
+    }
+
+    /**
+     * One site as a strip in its own colour (from its icon; a set colour by its address until then):
+     * the icon on a light square at the left, the name after it, light or dark text to suit.
+     */
+    private fun strip(st: Site, cols: Int): View {
+        val c = this
+        val h = Ui.dp(c, if (cols == 3) 40 else 48)
+        val icon = Ui.dp(c, if (cols == 3) 28 else 32)
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(c, if (cols == 3) 6 else 8), 0, Ui.dp(c, 12), 0)
+            foreground = Ui.ripple(c)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }
+        val face = FrameLayout(c).apply { background = Ui.round(c, 0x38FFFFFF, if (cols == 3) 9 else 10) }
+        val letter = Ui.text(c, (st.title.trim().firstOrNull() ?: Icons.host(st.url).first()).uppercase(), 14f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER }
+        face.addView(letter, FrameLayout.LayoutParams(-1, -1))
+        row.addView(face, LinearLayout.LayoutParams(icon, icon))
+        val name = Ui.text(c, st.title, if (cols == 3) 13f else 14f, Color.WHITE, bold = true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        row.addView(name, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(c, if (cols == 3) 6 else 10) })
+        fun paint(color: Int) {
+            row.background = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = h / 2f }
+            val light = Color.luminance(color) > 0.6f
+            name.setTextColor(if (light) Ui.FG else Color.WHITE)
+            letter.setTextColor(if (light) Ui.FG else Color.WHITE)
+        }
+        paint(tint(Icons.host(st.url)))
+        Icons.get(c, st.url) { bmp: Bitmap? ->
+            if (bmp != null) {
+                Icons.colorOf(st.url, bmp)?.let { paint(it) }
+                face.removeAllViews()
+                face.addView(ImageView(c).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    val p = Ui.dp(c, 3)
+                    setPadding(p, p, p, p)
+                }, FrameLayout.LayoutParams(-1, -1))
+            }
+        }
+        return row
+    }
+
+    // ---- Look: the background, and text that stays readable on it ----
+
+    /** On a picture, the wallpaper or a dark colour: light text with a shadow. */
+    private var busy = false
+
+    private fun textMuted() = if (busy) Color.WHITE else Ui.MUTED
+    private fun textMain() = if (busy) Color.WHITE else Ui.FG
+    private fun shade(t: TextView) { if (busy) t.setShadowLayer(Ui.dp(this, 3).toFloat(), 0f, Ui.dp(this, 1).toFloat(), 0x99000000.toInt()) }
+
+    private fun applyLook() {
+        val bg = Look.bg(this)
+        val wall = android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
+        if (bg == Look.BG_WALLPAPER) window.addFlags(wall) else window.clearFlags(wall)
+        backdrop.visibility = View.GONE
+        if (bg != Look.BG_WALLPAPER) window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Ui.BG))
+        when (bg) {
+            Look.BG_WALLPAPER -> {
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+                outer.setBackgroundColor(Color.TRANSPARENT)
+            }
+            Look.BG_IMAGE -> {
+                val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(Look.imageFile(this).path) }.getOrNull()
+                outer.setBackgroundColor(Ui.BG)
+                if (bmp != null) { backdrop.setImageBitmap(bmp); backdrop.visibility = View.VISIBLE }
+            }
+            Look.BG_COLOR -> outer.setBackgroundColor(Look.color(this))
+            else -> outer.setBackgroundColor(Ui.BG)
+        }
+        busy = when (bg) {
+            Look.BG_WALLPAPER, Look.BG_IMAGE -> true
+            Look.BG_COLOR -> Color.luminance(Look.color(this)) < 0.5f
+            else -> false
+        }
+        // The search box and ⋯ let the background show a little through them when it is a picture.
+        val field = if (busy) 0xE6FFFFFF.toInt() else Ui.CARD
+        search.background = Ui.round(this, field, 22)
+        more.background = Ui.round(this, field, 22)
+        val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look)
+        render()
+    }
+
+    /** ⋯ → 外观: the background, and how the sites are laid out (each applies at once). */
+    private fun lookSheet() {
+        val c = this
+        val s = Sheet(c, "外观")
+        s.label("背景")
+        val kinds = listOf(Look.BG_DEFAULT, Look.BG_WALLPAPER, Look.BG_IMAGE, Look.BG_COLOR)
+        s.choose(listOf("默认", "手机壁纸", "自选图片", "纯色"), kinds.indexOf(Look.bg(c)).coerceAtLeast(0)) { i ->
+            when (kinds[i]) {
+                Look.BG_IMAGE -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICTURE)
+                Look.BG_COLOR -> { Look.setColor(c, Look.color(c)); applyLook() }
+                else -> { Look.setBg(c, kinds[i]); applyLook() }
+            }
+        }
+        s.label("纯色")
+        val swatches = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+        Look.SWATCHES.forEach { col ->
+            swatches.addView(View(c).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(col)
+                    setStroke(Ui.dp(c, 1), Ui.LINE)
+                }
+                setOnClickListener { Look.setColor(c, col); applyLook() }
+            }, LinearLayout.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32)).apply { rightMargin = Ui.dp(c, 10) })
+        }
+        s.box.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(swatches) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 4); bottomMargin = Ui.dp(c, 4) })
+        val hex = s.field("自选颜色，如 #2B4C7E", "")
+        hex.imeOptions = EditorInfo.IME_ACTION_DONE
+        hex.setOnEditorActionListener { _, _, _ ->
+            val col = runCatching { Color.parseColor(hex.text.toString().trim().let { if (it.startsWith("#")) it else "#$it" }) }.getOrNull()
+            if (col == null) toast("颜色写成 #RRGGBB，比如 #2B4C7E") else { Look.setColor(c, col or 0xFF000000.toInt()); applyLook() }
+            true
+        }
+        s.label("站点排法")
+        val layouts = listOf(Look.GRID, Look.strips(1), Look.strips(2), Look.strips(3))
+        s.choose(listOf("图标网格", "横条 · 一行一个", "横条 · 一行两个", "横条 · 一行三个"), layouts.indexOf(Look.layout(c)).coerceAtLeast(0)) { i ->
+            Look.setLayout(c, layouts[i]); render()
+        }
+        s.show()
+    }
+
+    // ---- Long press and drag (as a phone's home screen) ----
+    // Long press lifts it: let go without moving and its sheet opens; move and it is dragged. A site
+    // goes where it is dropped, into another group too (on a group's heading: at its end); an app
+    // among the apps; a group's heading among the groups. The page scrolls when the finger nears
+    // its top or bottom edge.
+
+    private class Drag(val slot: Slot, val ghost: ImageView, val dx: Float, val dy: Float)
+    private var drag: Drag? = null
+    private var pressed: Pair<Slot, () -> Unit>? = null
+    private var downX = 0f
+    private var downY = 0f
+    private val edgeScroll = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lastX = 0f
+    private var lastY = 0f
+
+    private fun hold(v: View, slot: Slot, menu: () -> Unit) {
+        slots += slot
+        v.setOnLongClickListener {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120).start()
+            pressed = slot to menu
+            true
+        }
+    }
+
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; pressed = null }
+        }
+        drag?.let { d ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> moveDrag(d, e.rawX, e.rawY)
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> endDrag()
+            }
+            return true
+        }
+        val p = pressed
+        if (p != null) {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+                    if (Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) > slop) {
+                        pressed = null
+                        val cancel = android.view.MotionEvent.obtain(e).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                        startDrag(p.first, e.rawX, e.rawY)
+                        return true
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    pressed = null
+                    p.first.view.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    val r = super.dispatchTouchEvent(e)
+                    p.second()
+                    return r
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    pressed = null
+                    p.first.view.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                }
+            }
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    private fun startDrag(slot: Slot, x: Float, y: Float) {
+        val v = slot.view
+        v.scaleX = 1f; v.scaleY = 1f
+        val bmp = Bitmap.createBitmap(v.width.coerceAtLeast(1), v.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        v.draw(android.graphics.Canvas(bmp))
+        val at = IntArray(2); v.getLocationOnScreen(at)
+        val home = IntArray(2); outer.getLocationOnScreen(home)
+        val ghost = ImageView(this).apply {
+            setImageBitmap(bmp)
+            elevation = Ui.dp(this@MainActivity, 8).toFloat()
+            scaleX = 1.06f; scaleY = 1.06f
+            alpha = 0.95f
+        }
+        outer.addView(ghost, FrameLayout.LayoutParams(v.width, v.height))
+        ghost.x = (at[0] - home[0]).toFloat()
+        ghost.y = (at[1] - home[1]).toFloat()
+        drag = Drag(slot, ghost, x - at[0], y - at[1])
+        v.alpha = 0.25f
+        lastX = x; lastY = y
+        edgeScroll.post(object : Runnable {
+            override fun run() {
+                val d = drag ?: return
+                val r = IntArray(2); scroll.getLocationOnScreen(r)
+                val edge = Ui.dp(this@MainActivity, 72)
+                val step = when {
+                    lastY < r[1] + edge -> -Ui.dp(this@MainActivity, 10)
+                    lastY > r[1] + scroll.height - edge -> Ui.dp(this@MainActivity, 10)
+                    else -> 0
+                }
+                if (step != 0) { scroll.scrollBy(0, step); moveDrag(d, lastX, lastY) }
+                edgeScroll.postDelayed(this, 16)
+            }
+        })
+    }
+
+    private fun hit(x: Float, y: Float, ok: (Slot) -> Boolean): Slot? {
+        val r = android.graphics.Rect()
+        return slots.firstOrNull { s -> ok(s) && s.view.isShown && s.view.getGlobalVisibleRect(r) && r.contains(x.toInt(), y.toInt()) }
+    }
+
+    private fun moveDrag(d: Drag, x: Float, y: Float) {
+        lastX = x; lastY = y
+        val home = IntArray(2); outer.getLocationOnScreen(home)
+        d.ghost.x = x - d.dx - home[0]
+        d.ghost.y = y - d.dy - home[1]
+        val s = d.slot
+        var changed = false
+        when {
+            s.site != null -> {
+                val from = s.group ?: return
+                val t = hit(x, y) { it.site != null || (it.script == null && it.group != null) } ?: return
+                val me: Site = s.site
+                val curGroup = Nav.groups.firstOrNull { g -> g.sites.any { it === me } } ?: from
+                val over: Site? = t.site
+                val overGroup: Group? = t.group
+                if (over === me) return
+                if (over != null) {
+                    val tg = Nav.groups.firstOrNull { g -> g.sites.any { it === over } } ?: return
+                    val ti = tg.sites.indexOf(over)
+                    curGroup.sites.remove(me)
+                    tg.sites.add(ti.coerceIn(0, tg.sites.size), me)
+                    changed = true
+                } else if (overGroup != null && overGroup !== curGroup) {
+                    curGroup.sites.remove(me)
+                    overGroup.sites.add(me)
+                    changed = true
+                }
+            }
+            s.script != null -> {
+                val me: Script = s.script
+                val over: Script = hit(x, y) { it.script != null }?.script ?: return
+                if (over === me) return
+                val ti = Scripts.list.indexOf(over)
+                Scripts.list.remove(me)
+                Scripts.list.add(ti.coerceIn(0, Scripts.list.size), me)
+                changed = true
+            }
+            s.group != null -> {
+                val me: Group = s.group
+                val over: Group = hit(x, y) { it.site == null && it.script == null && it.group != null }?.group ?: return
+                if (over === me) return
+                val ti = Nav.groups.indexOf(over)
+                Nav.groups.remove(me)
+                Nav.groups.add(ti.coerceIn(0, Nav.groups.size), me)
+                changed = true
+            }
+        }
+        if (changed) render()
+    }
+
+    private fun endDrag() {
+        val d = drag ?: return
+        drag = null
+        edgeScroll.removeCallbacksAndMessages(null)
+        outer.removeView(d.ghost)
+        if (d.slot.script != null) Scripts.save(this) else Nav.save(this)
+        render()
+    }
+
     private fun moreMenu() {
         Sheet(this, null).apply {
+            row("外观") { lookSheet() }
             row("导出导航") { exportNav() }
             row("导入导航") { importNav() }
             row("测试") { test() }
@@ -160,7 +498,6 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = Ui.ripple(c)
             setOnClickListener { open() }
-            if (menu != null) setOnLongClickListener { menu(); true }
         }
         val size = Ui.dp(c, 40)
         val face = FrameLayout(c)
@@ -188,11 +525,12 @@ class MainActivity : Activity() {
             }
         }
         box.addView(face, LinearLayout.LayoutParams(size, size))
-        box.addView(Ui.text(c, name, 12f, Ui.FG).apply {
+        box.addView(Ui.text(c, name, 12f, textMain()).apply {
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0)
+            shade(this)
         }, LinearLayout.LayoutParams(-1, Ui.dp(c, 20)).apply { topMargin = Ui.dp(c, 4) })
         return box
     }
@@ -209,11 +547,12 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = Ui.round(c, Ui.ACCENT, 12)
         }, LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)))
-        box.addView(Ui.text(c, sc.meta.name, 12f, Ui.FG).apply {
+        box.addView(Ui.text(c, sc.meta.name, 12f, textMain()).apply {
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0)
+            shade(this)
         }, LinearLayout.LayoutParams(-1, Ui.dp(c, 20)).apply { topMargin = Ui.dp(c, 4) })
         return box
     }
@@ -239,22 +578,16 @@ class MainActivity : Activity() {
     }
 
     private fun siteMenu(g: Group, s: Site) {
-        val i = g.sites.indexOf(s)
         Sheet(this, s.title).apply {
             row("编辑") { SiteEdit.open(this@MainActivity, "", "", existing = g to s) { render() } }
             row("添加到桌面") { Shortcuts.pin(this@MainActivity, s.title, s.url, s.app) }
-            if (i > 0) row("前移") { g.sites.removeAt(i); g.sites.add(i - 1, s); saved() }
-            if (i < g.sites.size - 1) row("后移") { g.sites.removeAt(i); g.sites.add(i + 1, s); saved() }
             row("删除", danger = true) { g.sites.remove(s); saved() }
         }.show()
     }
 
     private fun groupMenu(g: Group) {
-        val i = Nav.groups.indexOf(g)
         Sheet(this, g.name).apply {
             row("重命名") { nameGroup(g) }
-            if (i > 0) row("上移") { Nav.groups.removeAt(i); Nav.groups.add(i - 1, g); saved() }
-            if (i < Nav.groups.size - 1) row("下移") { Nav.groups.removeAt(i); Nav.groups.add(i + 1, g); saved() }
             if (Nav.groups.size > 1) row("删除分组", danger = true) {
                 if (g.sites.isEmpty()) { Nav.groups.remove(g); saved() }
                 else Sheet.ask(this@MainActivity, "删除分组「${g.name}」", "里面的 ${g.sites.size} 个站点也会一起删掉。", "删除") { Nav.groups.remove(g); saved() }
@@ -305,6 +638,7 @@ class MainActivity : Activity() {
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
         when (requestCode) {
+            PICTURE -> if (Look.saveImage(this, uri)) applyLook() else toast("这张图读不了")
             SCRIPT -> runCatching {
                 contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
             }.onSuccess { ScriptInstall.fromText(this, it, null) }.onFailure { toast("读不了这个文件：${it.message}") }
@@ -346,5 +680,6 @@ class MainActivity : Activity() {
         const val EXPORT = 1
         const val IMPORT = 2
         const val SCRIPT = 3
+        const val PICTURE = 4
     }
 }

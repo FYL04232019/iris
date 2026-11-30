@@ -234,14 +234,15 @@ class Sheet(val a: Activity, title: String?) {
     }
 
     /** One of several, as a row of chips; returns a getter for the chosen index. */
-    fun choose(options: List<String>, chosen: Int): () -> Int {
+    /** [onPick]: told at once when another one is tapped. */
+    fun choose(options: List<String>, chosen: Int, onPick: ((Int) -> Unit)? = null): () -> Int {
         var at = chosen.coerceIn(0, maxOf(0, options.size - 1))
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         val chips = options.mapIndexed { i, o ->
             Ui.text(a, o, 13f).apply {
                 gravity = Gravity.CENTER
                 setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0)
-                setOnClickListener { at = i; paint(row, at) }
+                setOnClickListener { at = i; paint(row, at); onPick?.invoke(i) }
             }.also { row.addView(it, LinearLayout.LayoutParams(-2, Ui.dp(a, 32)).apply { rightMargin = Ui.dp(a, 8) }) }
         }
         paint(row, at)
