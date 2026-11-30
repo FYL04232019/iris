@@ -100,7 +100,11 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
 
     override fun onFilePrompt(session: GeckoSession, prompt: PromptDelegate.FilePrompt): GeckoResult<PromptResponse> {
         val r = GeckoResult<PromptResponse>()
-        val types = prompt.mimeTypes?.filter { it.contains('/') }?.toTypedArray() ?: emptyArray()
+        // Android's picker greys out files whose type it reads differently (a .json is often seen as
+        // text or as plain bytes): filter only for pictures, video and sound, otherwise show all.
+        val asked = prompt.mimeTypes?.filter { it.contains('/') }.orEmpty()
+        val media = asked.isNotEmpty() && asked.all { it.startsWith("image/") || it.startsWith("video/") || it.startsWith("audio/") }
+        val types = if (media) asked.toTypedArray() else emptyArray()
         val i = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType(if (types.size == 1) types[0] else "*/*")
         if (types.size > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types)

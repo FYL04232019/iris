@@ -206,8 +206,14 @@ class BrowserActivity : Activity() {
         }, { })
     }
 
+    private fun isScriptPage(s: GeckoSession): Boolean {
+        val base = IrisApp.instance.testExtension?.metaData?.baseUrl ?: return false
+        return (urls[s] ?: "").startsWith(base)
+    }
+
     private fun paintTop(color: Int) {
-        head.setBackgroundColor(Ui.BG)
+        val s = shown
+        head.setBackgroundColor(if (s != null && Tabs.isApp(s) && isScriptPage(s)) color else Ui.BG)
         val light = android.graphics.Color.luminance(color) > 0.5f
         val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         window.insetsController?.setSystemBarsAppearance(if (light) look else 0, look)
@@ -257,7 +263,10 @@ class BrowserActivity : Activity() {
      */
     private fun applyMode(s: GeckoSession) {
         val app = Tabs.isApp(s)
-        head.visibility = if (app) android.view.View.GONE else android.view.View.VISIBLE
+        // A script's own page: its screen starts under the status bar, which takes the colour of
+        // the top of that screen (a script's screen is flat there, so it reads as one piece).
+        val own = app && isScriptPage(s)
+        head.visibility = if (app && !own) android.view.View.GONE else android.view.View.VISIBLE
         menuBtn.visibility = if (app) android.view.View.VISIBLE else android.view.View.GONE
         showBar(!app)
         if (app) paintTop(tints[s] ?: android.graphics.Color.WHITE) else paintTop(Ui.BG)
@@ -425,10 +434,10 @@ class BrowserActivity : Activity() {
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { backable[session] = canGoBack }
         }
         t.progressDelegate = object : GeckoSession.ProgressDelegate {
-            override fun onPageStop(session: GeckoSession, success: Boolean) { if (session === shown) tintSoon(300) }
+            override fun onPageStop(session: GeckoSession, success: Boolean) { if (session === shown) { tintSoon(300); main.postDelayed({ tintSoon(0) }, 2000) } }
             override fun onPageStart(session: GeckoSession, url: String) {
                 urls[session] = url
-                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) }
+                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) else applyMode(session) }
             }
         }
         t.contentDelegate = object : GeckoSession.ContentDelegate {
