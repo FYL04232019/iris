@@ -21,9 +21,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * The home page, Iris's navigation site: a search/address box, then the sites in groups, four to a
- * row. Tap opens; long press edits or moves; + adds. Long press a group's name for the group.
- * Later the scripts (Consora, SiteFlow…) get their entries here too.
+ * The home page, Iris's navigation site: a search/address box, the apps, then the sites in blocks
+ * by their tags. Tap opens; long press for its sheet, or drag it; + adds.
  */
 class MainActivity : Activity() {
     private lateinit var list: LinearLayout
@@ -115,8 +114,11 @@ class MainActivity : Activity() {
     fun refresh() = render()
 
     /** What can be long-pressed and dragged on the page, as last laid out (for finding where a drag is). */
-    private class Slot(val view: View, val group: Group? = null, val site: Site? = null, val script: Script? = null)
+    private class Slot(val view: View, val section: String? = null, val site: Site? = null, val script: Script? = null)
     private val slots = mutableListOf<Slot>()
+
+    /** Showing only the sites with this tag (tap a tag; ✕ to show all again). */
+    private var filter: String? = null
 
     private fun render() {
         val c = this
@@ -133,32 +135,45 @@ class MainActivity : Activity() {
                 }
             }, Ui.dp(c, 16))
         }
-        // Then the groups: a small heading (long press: the group's sheet; drag: move the group),
-        // its sites under it on the page itself; an empty group keeps its heading.
+        // When filtering: which tag, and ✕ to stop.
+        val only = filter?.takeIf { it in Nav.tags }.also { filter = it }
+        if (only != null) {
+            val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
+            bar.addView(Ui.text(c, "筛选", 13f, textMuted(), bold = true).apply { shade(this) })
+            bar.addView(Tags.chip(c, "$only  ✕").apply {
+                val (bg, fg) = Tags.colorsOf(only)
+                background = Ui.round(c, bg, 12); setTextColor(fg)
+                setOnClickListener { filter = null; render() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = Ui.dp(c, 8) })
+            list.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 16) })
+        }
+        // Then the blocks: a row of tags as the heading (tap a tag: show only it; long press: the
+        // block's sheet; drag: move the block), its sites under it. Untagged sites come first, bare.
         val cols = Look.columns(c)
-        Nav.groups.forEach { g ->
-            val head = Ui.text(c, g.name, 13f, textMuted(), bold = true).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0)
-                setOnClickListener { }
-                shade(this)
-            }
-            hold(head, Slot(head, group = g)) { groupMenu(g) }
-            list.addView(head, LinearLayout.LayoutParams(-1, Ui.dp(c, 32)).apply { topMargin = Ui.dp(c, 16) })
-            val views = g.sites.map { st ->
+        Nav.sections().filter { only == null || only in it.tags }.forEach { sec ->
+            if (sec.tags.isNotEmpty()) {
+                val head = Tags.Flow(c).apply { setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 4)) }
+                val chips = sec.tags.map { t -> Tags.chip(c, t).apply { setOnClickListener { filter = t; render(); scroll.scrollTo(0, 0) } } }
+                chips.forEach { head.addView(it) }
+                hold(head, Slot(head, section = sec.key), chips) { sectionMenu(sec) }
+                list.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 16) })
+            } else if (Scripts.list.isNotEmpty()) list.addView(View(c), LinearLayout.LayoutParams(-1, Ui.dp(c, 12)))
+            val views = sec.sites.map { st ->
                 (if (cols == 0) tile(st.title, st.url, { go(st.url, st.app) }, null) else strip(st, cols)).also { v ->
                     if (cols != 0) v.setOnClickListener { go(st.url, st.app) }
-                    hold(v, Slot(v, group = g, site = st)) { siteMenu(g, st) }
+                    hold(v, Slot(v, section = sec.key, site = st)) { siteMenu(st) }
                 }
             }
             if (cols == 0) grid(views, 0) else stripRows(views, cols)
         }
+        if (Nav.sites.isEmpty()) list.addView(Ui.text(c, "还没有站点。点右下角 + 添加。", 13f, textMuted()).apply { gravity = Gravity.CENTER; shade(this) },
+            LinearLayout.LayoutParams(-1, Ui.dp(c, 80)).apply { topMargin = Ui.dp(c, 24) })
         // While something is dragged, its place shows faintly where it now sits.
         drag?.let { d -> slots.firstOrNull { it.same(d.slot) }?.view?.alpha = 0.25f }
     }
 
     private fun Slot.same(o: Slot) =
-        (site != null && site === o.site) || (script != null && script === o.script) || (site == null && script == null && group != null && group === o.group)
+        (site != null && site === o.site) || (script != null && script === o.script) || (site == null && script == null && section != null && section == o.section)
 
     /** Tiles four to a row. */
     private fun grid(tiles: List<View>, top: Int) {
@@ -318,8 +333,8 @@ class MainActivity : Activity() {
 
     // ---- Long press and drag (as a phone's home screen) ----
     // Long press lifts it: let go without moving and its sheet opens; move and it is dragged. A site
-    // goes where it is dropped, into another group too (on a group's heading: at its end); an app
-    // among the apps; a group's heading among the groups. The page scrolls when the finger nears
+    // goes where it is dropped, into another block too, taking its tags (on a heading: at its end); an app
+    // among the apps; a block's heading among the blocks. The page scrolls when the finger nears
     // its top or bottom edge.
 
     private class Drag(val slot: Slot, val ghost: ImageView, val dx: Float, val dy: Float)
@@ -331,13 +346,16 @@ class MainActivity : Activity() {
     private var lastX = 0f
     private var lastY = 0f
 
-    private fun hold(v: View, slot: Slot, menu: () -> Unit) {
+    /** [also]: parts of it with taps of their own (a heading's tags), which lift it too. */
+    private fun hold(v: View, slot: Slot, also: List<View> = emptyList(), menu: () -> Unit) {
         slots += slot
-        v.setOnLongClickListener {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-            v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120).start()
-            pressed = slot to menu
-            true
+        (also + v).forEach { part ->
+            part.setOnLongClickListener {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(120).start()
+                pressed = slot to menu
+                true
+            }
         }
     }
 
@@ -431,24 +449,23 @@ class MainActivity : Activity() {
         var changed = false
         when {
             s.site != null -> {
-                val from = s.group ?: return
-                val t = hit(x, y) { it.site != null || (it.script == null && it.group != null) } ?: return
+                // On another site: before it, with its block's tags. On a block's heading: at that block's end.
                 val me: Site = s.site
-                val curGroup = Nav.groups.firstOrNull { g -> g.sites.any { it === me } } ?: from
+                val t = hit(x, y) { it.site != null || (it.script == null && it.section != null) } ?: return
                 val over: Site? = t.site
-                val overGroup: Group? = t.group
                 if (over === me) return
+                val sec = Nav.sections().firstOrNull { it.key == t.section } ?: return
+                val tags = sec.tags.toMutableList()
                 if (over != null) {
-                    val tg = Nav.groups.firstOrNull { g -> g.sites.any { it === over } } ?: return
-                    val ti = tg.sites.indexOf(over)
-                    curGroup.sites.remove(me)
-                    tg.sites.add(ti.coerceIn(0, tg.sites.size), me)
-                    changed = true
-                } else if (overGroup != null && overGroup !== curGroup) {
-                    curGroup.sites.remove(me)
-                    overGroup.sites.add(me)
-                    changed = true
+                    Nav.sites.remove(me)
+                    Nav.sites.add(Nav.sites.indexOf(over).coerceAtLeast(0), me)
+                } else {
+                    if (Nav.keyOf(me.tags) == sec.key) return
+                    Nav.sites.remove(me)
+                    Nav.sites.add(Nav.sites.indexOf(sec.sites.last { it !== me }) + 1, me)
                 }
+                if (Nav.keyOf(me.tags) != sec.key) me.tags = tags
+                changed = true
             }
             s.script != null -> {
                 val me: Script = s.script
@@ -459,13 +476,16 @@ class MainActivity : Activity() {
                 Scripts.list.add(ti.coerceIn(0, Scripts.list.size), me)
                 changed = true
             }
-            s.group != null -> {
-                val me: Group = s.group
-                val over: Group = hit(x, y) { it.site == null && it.script == null && it.group != null }?.group ?: return
-                if (over === me) return
-                val ti = Nav.groups.indexOf(over)
-                Nav.groups.remove(me)
-                Nav.groups.add(ti.coerceIn(0, Nav.groups.size), me)
+            s.section != null -> {
+                // Blocks are moved by hand from now on (⋯ → 标签管理 sorts them by their tags again).
+                val me = s.section
+                val over = hit(x, y) { it.site == null && it.script == null && it.section != null }?.section ?: return
+                if (over == me) return
+                val keys = Nav.sections().map { it.key }.filter { it != "" }.toMutableList()
+                val ti = keys.indexOf(over)
+                keys.remove(me)
+                keys.add(ti.coerceIn(0, keys.size), me)
+                Nav.order = keys
                 changed = true
             }
         }
@@ -484,6 +504,7 @@ class MainActivity : Activity() {
     private fun moreMenu() {
         Sheet(this, null).apply {
             row("外观") { lookSheet() }
+            row("标签管理") { Tags.manage(this@MainActivity) { render() } }
             row("导出导航") { exportNav() }
             row("导入导航") { importNav() }
             row("测试") { test() }
@@ -577,46 +598,43 @@ class MainActivity : Activity() {
         return colors[Math.floorMod(host.hashCode(), colors.size)]
     }
 
-    private fun siteMenu(g: Group, s: Site) {
+    private fun siteMenu(s: Site) {
         Sheet(this, s.title).apply {
-            row("编辑") { SiteEdit.open(this@MainActivity, "", "", existing = g to s) { render() } }
+            row("编辑") { SiteEdit.open(this@MainActivity, "", "", existing = s) { render() } }
             row("添加到桌面") { Shortcuts.pin(this@MainActivity, s.title, s.url, s.app) }
-            row("删除", danger = true) { g.sites.remove(s); saved() }
+            row("删除", danger = true) { Nav.sites.remove(s); saved() }
         }.show()
     }
 
-    private fun groupMenu(g: Group) {
-        Sheet(this, g.name).apply {
-            row("重命名") { nameGroup(g) }
-            if (Nav.groups.size > 1) row("删除分组", danger = true) {
-                if (g.sites.isEmpty()) { Nav.groups.remove(g); saved() }
-                else Sheet.ask(this@MainActivity, "删除分组「${g.name}」", "里面的 ${g.sites.size} 个站点也会一起删掉。", "删除") { Nav.groups.remove(g); saved() }
-            }
-        }.show()
+    /** A block's sheet: its tags (tap one: rename or recolour it), or change the whole block's tags. */
+    private fun sectionMenu(sec: Section) {
+        val a = this
+        val s = Sheet(a, null)
+        val head = Tags.Flow(a)
+        sec.tags.forEach { t -> head.addView(Tags.chip(a, t).apply { setOnClickListener { s.close(); Tags.edit(a, t) { render() } } }) }
+        s.box.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 4) })
+        s.note("${sec.sites.size} 个站点。点上面的标签：改名、换色。")
+        s.row("改这个版块的标签") { blockTags(sec) }
+        s.show()
     }
 
-    private fun newGroup() = nameGroup(null)
+    private fun blockTags(sec: Section) {
+        val s = Sheet(this, "改这个版块的标签")
+        s.note("这 ${sec.sites.size} 个站点一起换成下面的标签。")
+        val pick = Tags.picker(s, sec.tags)
+        s.buttons("取消" to { true }, "保存" to {
+            val t = pick()
+            sec.sites.forEach { it.tags = t.toMutableList() }
+            saved(); true
+        })
+        s.show()
+    }
 
     private fun addMenu() {
         Sheet(this, null).apply {
-            row("添加站点") { SiteEdit.open(this@MainActivity, "", "", 0) { render() } }
+            row("添加站点") { SiteEdit.open(this@MainActivity, "", "", listOfNotNull(filter)) { render() } }
             row("安装应用") { ScriptInstall.open(this@MainActivity) { pickScript() } }
-            row("新建分组") { newGroup() }
         }.show()
-    }
-
-    private fun nameGroup(g: Group?) {
-        val s = Sheet(this, if (g == null) "新建分组" else "重命名分组")
-        val f = s.field("分组名称", g?.name ?: "")
-        s.buttons("取消" to { true }, "保存" to save@{
-            val n = f.text.toString().trim()
-            if (n.isEmpty()) return@save false
-            if (g == null) Nav.groups += Group(n) else g.name = n
-            saved()
-            true
-        })
-        s.show()
-        f.requestFocus()
     }
 
     private fun saved() { Nav.save(this); render() }
@@ -646,13 +664,13 @@ class MainActivity : Activity() {
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Nav.toJson().toByteArray()) }
             }.onSuccess { toast("已导出") }.onFailure { toast("导出失败：${it.message}") }
             IMPORT -> {
-                val groups = runCatching {
+                val d = runCatching {
                     Nav.parse(contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) })
                 }.getOrElse { toast("这不是 Iris 导出的导航文件"); return }
-                val n = groups.sumOf { it.sites.size }
+                val tags = d.sites.flatMap { it.tags }.distinct().size
                 Sheet(this, "导入导航").apply {
-                    note("文件里有 ${groups.size} 个分组、$n 个站点。合并：同名分组里加上没有的站点；覆盖：换成文件里的。")
-                    buttons("取消" to { true }, "覆盖" to { Nav.replace(groups); saved(); true }, "合并" to { Nav.merge(groups); saved(); true })
+                    note("文件里有 ${d.sites.size} 个站点、$tags 个标签。合并：加上这里没有的站点；覆盖：换成文件里的。")
+                    buttons("取消" to { true }, "覆盖" to { Nav.replace(d); saved(); true }, "合并" to { Nav.merge(d); saved(); true })
                 }.show()
             }
         }
