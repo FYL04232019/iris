@@ -12,7 +12,39 @@
   let style = null;
   const moved = new Map(); // element → its own inline top (value, priority)
 
+  // App mode: what scrolls up under the status bar is frosted (blurred, in the page's own colour),
+  // fading out 12px below it. Clicks pass through; it lives in a closed shadow root with no text,
+  // so scripts reading or clicking the page never meet it.
+  let veil = null;
+  let veilInner = null;
+  const pageColor = () => {
+    const pick = (el) => {
+      if (!el) return null;
+      const c = getComputedStyle(el).backgroundColor;
+      return c && c !== 'transparent' && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(c) ? c : null;
+    };
+    return pick(document.body) || pick(document.documentElement) || 'rgb(255, 255, 255)';
+  };
+  const frost = () => {
+    if (!top) { if (veil) { veil.remove(); veil = null; veilInner = null; } return; }
+    if (!veil) {
+      veil = document.createElement('iris-veil');
+      veil.setAttribute('aria-hidden', 'true');
+      const root = veil.attachShadow({ mode: 'closed' });
+      veilInner = document.createElement('div');
+      root.appendChild(veilInner);
+    }
+    veil.style.cssText = 'all:initial;position:fixed;left:0;right:0;top:0;height:' + (top + 12) + 'px;' +
+      'z-index:2147483647;pointer-events:none;display:block;contain:strict';
+    veilInner.style.cssText = 'position:absolute;inset:0;pointer-events:none;' +
+      '-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);' +
+      'background:color-mix(in srgb,' + pageColor() + ' 72%,transparent);' +
+      'mask-image:linear-gradient(to bottom,#000 calc(100% - 12px),transparent)';
+    if (!veil.isConnected) document.documentElement.appendChild(veil);
+  };
+
   const css = () => {
+    frost();
     if (!top) { if (style) { style.remove(); style = null; } return; }
     if (!style) {
       style = document.createElement('style');
@@ -35,6 +67,7 @@
     const y = Math.max(1, top / 2);
     for (const fx of [0.08, 0.5, 0.92]) {
       for (let el of document.elementsFromPoint(innerWidth * fx, y)) {
+        if (el === veil) continue;
         for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
           if (moved.has(el)) continue;
           const cs = getComputedStyle(el);
@@ -47,7 +80,7 @@
   };
 
   let pending = 0;
-  const later = () => { if (!pending) pending = setTimeout(() => { pending = 0; fix(); }, 200); };
+  const later = () => { if (!pending) pending = setTimeout(() => { pending = 0; fix(); if (veil && !veil.isConnected) frost(); }, 200); };
 
   const apply = (on, px) => {
     const next = on ? Math.round(px / (window.devicePixelRatio || 1)) : 0;
@@ -125,7 +158,7 @@
 
   // <head> may not exist yet at the very start: put the style back once it does.
   document.addEventListener('DOMContentLoaded', () => { css(); fix(); }, { once: true });
-  addEventListener('load', fix, { once: true });
+  addEventListener('load', () => { fix(); frost(); }, { once: true });
   addEventListener('scroll', later, { passive: true });
   addEventListener('resize', later);
 
