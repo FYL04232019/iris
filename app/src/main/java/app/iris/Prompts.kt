@@ -100,16 +100,15 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
 
     override fun onFilePrompt(session: GeckoSession, prompt: PromptDelegate.FilePrompt): GeckoResult<PromptResponse> {
         val r = GeckoResult<PromptResponse>()
-        // Android's picker greys out files whose type it reads differently (a .json is often seen as
-        // text or as plain bytes): filter only for pictures, video and sound, otherwise show all.
-        val asked = prompt.mimeTypes?.filter { it.contains('/') }.orEmpty()
-        val media = asked.isNotEmpty() && asked.all { it.startsWith("image/") || it.startsWith("video/") || it.startsWith("audio/") }
-        val types = if (media) asked.toTypedArray() else emptyArray()
+        val types = prompt.mimeTypes?.filter { it.contains('/') }?.toTypedArray() ?: emptyArray()
         val i = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType(if (types.size == 1) types[0] else "*/*")
         if (types.size > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types)
         if (prompt.type == PromptDelegate.FilePrompt.Type.MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        a.pickFiles(i) { uris: List<Uri> ->
+        a.pickFiles(i) { picked: List<Uri> ->
+            // GeckoView reads only files it can open by path: what the picker gives (content://) is
+            // copied into Iris's cache first, under its own name, and that copy is handed over.
+            val uris = picked.mapNotNull { copyIn(it) }
             r.complete(when {
                 uris.isEmpty() -> prompt.dismiss()
                 prompt.type == PromptDelegate.FilePrompt.Type.MULTIPLE -> prompt.confirm(a, uris.toTypedArray())
@@ -118,6 +117,19 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
         }
         return r
     }
+
+    private fun copyIn(uri: Uri): Uri? = runCatching {
+        if (uri.scheme == "file") return@runCatching uri
+        var name = "file"
+        a.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.let { name = it }
+        }
+        name = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val dir = java.io.File(a.cacheDir, "uploads/" + System.currentTimeMillis()).apply { mkdirs() }
+        val out = java.io.File(dir, name)
+        a.contentResolver.openInputStream(uri)!!.use { input -> out.outputStream().use { input.copyTo(it) } }
+        Uri.fromFile(out)
+    }.getOrNull()
 
     override fun onBeforeUnloadPrompt(session: GeckoSession, prompt: PromptDelegate.BeforeUnloadPrompt): GeckoResult<PromptResponse> {
         val r = GeckoResult<PromptResponse>()
