@@ -23,10 +23,10 @@
   const moved = new Map(); // element → its own inline top (value, priority)
 
   // App mode: what scrolls up under the status bar is frosted (blurred, in the page's own colour);
-  // exactly the status bar's height. The blur goes right to its lower edge (nothing sharp shows
-  // through there); only the tint over it lightens in its last 6px, so the edge is soft. Clicks pass
-  // through; it lives in a closed shadow root with no text, so scripts reading or clicking the page
-  // never meet it.
+  // exactly the status bar's height, blur and tint solid to its lower edge (a tint fading there let
+  // the blurred text show darker right at the edge). Blur 20, tint 85%; the blur reaches 20 past the
+  // screen's sides so its ends are as dense as its middle. Clicks pass through; it lives in a closed
+  // shadow root with no text, so scripts reading or clicking the page never meet it.
   let veil = null;
   let veilInner = null;
   let veilTint = null;
@@ -59,12 +59,11 @@
     const k = vv && vv.scale > 0 ? vv.scale : 1;
     const x = vv ? vv.offsetLeft : 0, y = vv ? vv.offsetTop : 0, w = vv ? vv.width : innerWidth;
     veil.style.cssText = 'all:initial;position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;' +
-      'height:' + (top / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:strict';
-    veilInner.style.cssText = 'position:absolute;inset:0;pointer-events:none;' +
-      '-webkit-backdrop-filter:blur(' + (12 / k) + 'px);backdrop-filter:blur(' + (12 / k) + 'px)';
+      'height:' + (top / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
+    veilInner.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
+      '-webkit-backdrop-filter:blur(' + (20 / k) + 'px);backdrop-filter:blur(' + (20 / k) + 'px)';
     veilTint.style.cssText = 'position:absolute;inset:0;pointer-events:none;' +
-      'background:color-mix(in srgb,' + pageColor() + ' 72%,transparent);' +
-      'mask-image:linear-gradient(to bottom,#000 calc(100% - ' + (6 / k) + 'px),transparent)';
+      'background:color-mix(in srgb,' + pageColor() + ' 85%,transparent)';
   };
   let placing = 0;
   const placeSoon = () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; place(); }); };
