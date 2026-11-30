@@ -22,8 +22,8 @@
   let style = null;
   const moved = new Map(); // element → its own inline top (value, priority)
 
-  // App mode: what scrolls up under the status bar is frosted (blurred, in the page's own colour),
-  // fading out 12px below it. Clicks pass through; it lives in a closed shadow root with no text,
+  // App mode: what scrolls up under the status bar is frosted (blurred, in the page's own colour);
+  // exactly the status bar's height, its last few pixels fading, so a bar right under it stays sharp. Clicks pass through; it lives in a closed shadow root with no text,
   // so scripts reading or clicking the page never meet it.
   let veil = null;
   let veilInner = null;
@@ -54,9 +54,9 @@
     const vv = window.visualViewport;
     const k = vv && vv.scale > 0 ? vv.scale : 1;
     const x = vv ? vv.offsetLeft : 0, y = vv ? vv.offsetTop : 0, w = vv ? vv.width : innerWidth;
-    const fade = 12 / k;
+    const fade = 6 / k;
     veil.style.cssText = 'all:initial;position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;' +
-      'height:' + ((top + 12) / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:strict';
+      'height:' + (top / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:strict';
     veilInner.style.cssText = 'position:absolute;inset:0;pointer-events:none;' +
       '-webkit-backdrop-filter:blur(' + (12 / k) + 'px);backdrop-filter:blur(' + (12 / k) + 'px);' +
       'background:color-mix(in srgb,' + pageColor() + ' 72%,transparent);' +
@@ -120,7 +120,6 @@
     nativePort.onMessage.addListener((m) => {
       if (m && 'app' in m) apply(!!m.app, m.top || 0);
       if (m && m.needIcon) iconSoon();
-      if (m && m.kind === 'probe') probe();
     });
   } catch (e) { nativePort = null; }
 
@@ -184,38 +183,6 @@
   };
 
   // <head> may not exist yet at the very start: put the style back once it does.
-  // For now (debug): the numbers behind the room under the status bar, and the first bar pinned near the top.
-  const probe = () => {
-    const vv = window.visualViewport;
-    let bar = '';
-    for (const el of document.elementsFromPoint(innerWidth / 2, Math.max(1, room() + 2))) {
-      if (el === veil) continue;
-      for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
-        const cs = getComputedStyle(e);
-        if (cs.position === 'fixed' || cs.position === 'sticky') {
-          const r = e.getBoundingClientRect();
-          bar = (e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '')) +
-            ' ' + cs.position + ' top=' + cs.top + ' rect.top=' + Math.round(r.top) + ' moved=' + moved.has(e);
-          break;
-        }
-      }
-      if (bar) break;
-    }
-    nativePort.postMessage({
-      kind: 'probe',
-      devicePixelRatio: window.devicePixelRatio,
-      'top（CSS px）': top,
-      fit, 'room（CSS px）': room(),
-      'visualViewport.scale': vv ? vv.scale : '-',
-      innerWidth, 'screen.width': screen.width,
-      'html padding-top': getComputedStyle(document.documentElement).paddingTop,
-      'body margin-top': document.body ? getComputedStyle(document.body).marginTop : '-',
-      'body padding-top': document.body ? getComputedStyle(document.body).paddingTop : '-',
-      scrollY: Math.round(scrollY),
-      '状态栏下的固定栏': bar || '（无）',
-    });
-  };
-
   // The zoom is known once the page is laid out, and again after a turn of the phone.
   const refit = () => { if (measure()) { restore(); css(); fix(); } };
   document.addEventListener('DOMContentLoaded', () => { refit(); css(); fix(); }, { once: true });
