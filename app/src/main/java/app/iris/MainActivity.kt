@@ -190,14 +190,16 @@ class MainActivity : Activity() {
     /** Strips [cols] to a row. */
     private fun stripRows(strips: List<View>, cols: Int) {
         val c = this
-        val gap = Ui.dp(c, if (cols == 3) 6 else 8)
+        // Across: 8dp when three to a row (room for the names), 12dp otherwise; down: 12dp.
+        val gap = Ui.dp(c, if (cols == 3) 8 else 12)
+        val down = Ui.dp(c, 12)
         val h = Ui.dp(c, if (cols == 3) 40 else 48)
         strips.chunked(cols).forEachIndexed { i, chunk ->
             // Not clipped: the strips' shadows fall a little below them.
             val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; clipChildren = false }
             chunk.forEachIndexed { k, v -> row.addView(v, LinearLayout.LayoutParams(0, h, 1f).apply { if (k > 0) leftMargin = gap }) }
             repeat(cols - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = gap }) }
-            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) Ui.dp(c, 6) else gap })
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) Ui.dp(c, 6) else down })
         }
     }
 
@@ -244,7 +246,7 @@ class MainActivity : Activity() {
             val sh = if (light) 0 else 0x40000000
             name.setShadowLayer(Ui.dp(c, 1).toFloat(), 0f, Ui.dp(c, 1) / 2f, sh)
         }
-        row.elevation = Ui.dp(c, 3).toFloat()
+        row.elevation = Ui.dp(c, 2).toFloat()
         row.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, v.height / 2f)
         }
