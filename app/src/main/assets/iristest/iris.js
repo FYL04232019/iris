@@ -23,7 +23,8 @@
   const moved = new Map(); // element → its own inline top (value, priority)
 
   // App mode: what scrolls up under the status bar is frosted (blurred, in the page's own colour);
-  // solid over the whole status bar, then fading out over 2px below it. Clicks pass through; it lives in a closed shadow root with no text,
+  // exactly the status bar's height and solid to its lower edge (a fading edge let the page show
+  // through in a thin line right above a site's bar pinned under the status bar). Clicks pass through; it lives in a closed shadow root with no text,
   // so scripts reading or clicking the page never meet it.
   let veil = null;
   let veilInner = null;
@@ -55,11 +56,10 @@
     const k = vv && vv.scale > 0 ? vv.scale : 1;
     const x = vv ? vv.offsetLeft : 0, y = vv ? vv.offsetTop : 0, w = vv ? vv.width : innerWidth;
     veil.style.cssText = 'all:initial;position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;' +
-      'height:' + ((top + 2) / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:strict';
+      'height:' + (top / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:strict';
     veilInner.style.cssText = 'position:absolute;inset:0;pointer-events:none;' +
       '-webkit-backdrop-filter:blur(' + (12 / k) + 'px);backdrop-filter:blur(' + (12 / k) + 'px);' +
-      'background:color-mix(in srgb,' + pageColor() + ' 72%,transparent);' +
-      'mask-image:linear-gradient(to bottom,#000 calc(100% - ' + (2 / k) + 'px),transparent)';
+      'background:color-mix(in srgb,' + pageColor() + ' 72%,transparent)';
   };
   let placing = 0;
   const placeSoon = () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; place(); }); };
