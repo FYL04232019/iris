@@ -126,6 +126,7 @@
     nativePort.onMessage.addListener((m) => {
       if (m && 'app' in m) apply(!!m.app, m.top || 0);
       if (m && m.needIcon) iconSoon();
+      if (m && m.kind === 'probe') probe();
     });
   } catch (e) { nativePort = null; }
 
@@ -189,8 +190,43 @@
   };
 
   // <head> may not exist yet at the very start: put the style back once it does.
+  // For now (debug): why a page's top is not cleared of the status bar.
+  let loaded = false;
+  addEventListener('load', () => { loaded = true; }, { once: true });
+  let refits = 0;
+  const desc = (e) => !e ? '（无）' : e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') +
+    (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '');
+  const probe = () => {
+    const vv = window.visualViewport;
+    const hs = getComputedStyle(document.documentElement);
+    const b = document.body;
+    const bs = b ? getComputedStyle(b) : null;
+    const at = (y) => {
+      const e = document.elementsFromPoint(innerWidth / 2, y).find((x) => x !== veil);
+      if (!e) return '（无）';
+      const cs = getComputedStyle(e), r = e.getBoundingClientRect();
+      return desc(e) + ' ' + cs.position + ' rect.top=' + Math.round(r.top) + ' bg=' + (cs.backgroundImage !== 'none' ? '图' : cs.backgroundColor);
+    };
+    const first = b ? [...b.children].find((c) => c.getBoundingClientRect().height > 0) : null;
+    nativePort.postMessage({
+      kind: 'probe',
+      '加载完（load）': loaded, readyState: document.readyState, compatMode: document.compatMode,
+      handZoomed, refits,
+      devicePixelRatio: window.devicePixelRatio, 'top（CSS px）': top, fit, 'room（CSS px）': room(),
+      'visualViewport.scale': vv ? vv.scale : '-', innerWidth, scrollY: Math.round(scrollY),
+      'html position': hs.position, 'html border-top': hs.borderTopWidth, 'html padding-top': hs.paddingTop,
+      'html 背景图': hs.backgroundImage !== 'none' ? hs.backgroundImage.slice(0, 80) : '无',
+      'body 背景图': bs && bs.backgroundImage !== 'none' ? bs.backgroundImage.slice(0, 80) : '无',
+      'body position': bs ? bs.position : '-', 'body rect.top': b ? Math.round(b.getBoundingClientRect().top) : '-',
+      'body margin-top': bs ? bs.marginTop : '-',
+      'body 第一块': first ? desc(first) + ' ' + getComputedStyle(first).position + ' rect.top=' + Math.round(first.getBoundingClientRect().top) : '（无）',
+      '状态栏正下方': at(room() + 2),
+      '屏幕最顶上': at(2),
+    });
+  };
+
   // The zoom is known once the page is laid out, and again after a turn of the phone.
-  const refit = () => { if (measure()) { restore(); css(); fix(); } };
+  const refit = () => { if (measure()) { refits++; restore(); css(); fix(); } };
   document.addEventListener('DOMContentLoaded', () => { refit(); css(); fix(); }, { once: true });
   addEventListener('load', () => { refit(); fix(); frost(); }, { once: true });
   addEventListener('orientationchange', () => setTimeout(refit, 300));
