@@ -15,8 +15,9 @@ object SiteEdit {
         s.label("分组")
         val start = existing?.let { Nav.groups.indexOf(it.first) } ?: groupAt
         val pick = s.choose(Nav.groups.map { it.name }, start)
-        s.label("打开方式")
-        val how = s.choose(listOf("网页模式", "原生模式"), if (existing?.second?.app == true) 1 else 0)
+        s.label("模式")
+        // 原生模式 (no address bar, like an app) first, 网页模式 after.
+        val how = s.choose(listOf("原生模式", "网页模式"), if (existing?.second?.app == true) 0 else 1)
         s.buttons(
             "取消" to { true },
             "保存" to save@{
@@ -30,9 +31,9 @@ object SiteEdit {
                     if (!Nav.same(site.url, u)) Icons.forget(a, site.url)
                     site.title = n
                     site.url = u
-                    site.app = how() == 1
+                    site.app = how() == 0
                     if (og !== g) { og.sites.remove(site); g.sites += site }
-                } else g.sites += Site(n, u, how() == 1)
+                } else g.sites += Site(n, u, how() == 0)
                 Nav.save(a)
                 done()
                 true
