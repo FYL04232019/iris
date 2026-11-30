@@ -120,12 +120,13 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
 
     private fun copyIn(uri: Uri): Uri? = runCatching {
         if (uri.scheme == "file") return@runCatching uri
+        Uploads.clean(a)
         var name = "file"
         a.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0)?.let { name = it }
         }
         name = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-        val dir = java.io.File(a.cacheDir, "uploads/" + System.currentTimeMillis()).apply { mkdirs() }
+        val dir = java.io.File(Uploads.dir(a), System.currentTimeMillis().toString()).apply { mkdirs() }
         val out = java.io.File(dir, name)
         a.contentResolver.openInputStream(uri)!!.use { input -> out.outputStream().use { input.copyTo(it) } }
         Uri.fromFile(out)
@@ -142,5 +143,19 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
         s.onClose { if (!prompt.isComplete) r.complete(prompt.confirm(AllowOrDeny.DENY)) }
         s.show()
         return r
+    }
+}
+
+/**
+ * The copies of uploaded files (GeckoView takes only files by path). A page may read its file a
+ * while after it was picked, so a copy is kept a day: older ones go when Iris starts and when
+ * another file is picked.
+ */
+object Uploads {
+    fun dir(c: android.content.Context) = java.io.File(c.cacheDir, "uploads")
+
+    fun clean(c: android.content.Context) {
+        val old = System.currentTimeMillis() - 24L * 3600_000
+        dir(c).listFiles()?.forEach { if (it.lastModified() < old) it.deleteRecursively() }
     }
 }

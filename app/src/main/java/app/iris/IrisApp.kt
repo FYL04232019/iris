@@ -13,6 +13,7 @@ import org.mozilla.geckoview.WebExtension
 class IrisApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        Thread { runCatching { Uploads.clean(this) } }.start()
         instance = this
     }
 
