@@ -44,5 +44,5 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk iris-0.1.${{ github.run_number }}.apk
           gh release create "v0.1.${{ github.run_number }}" iris-0.1.${{ github.run_number }}.apk \
-            --title "Iris 0.1.${{ github.run_number }}（试做版）" \
-            --notes "测试版：GeckoView 内核 + 内置测试扩展。下载 APK 安装（要允许安装未知来源应用）。提交：${{ github.sha }}"
+            --title "Iris 0.1.${{ github.run_number }}" \
+            --notes "下载 APK 安装（要允许安装未知来源应用）。提交：${{ github.sha }}"
