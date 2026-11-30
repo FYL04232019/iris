@@ -120,6 +120,7 @@
     nativePort.onMessage.addListener((m) => {
       if (m && 'app' in m) apply(!!m.app, m.top || 0);
       if (m && m.needIcon) iconSoon();
+      if (m && m.kind === 'probe') probe();
     });
   } catch (e) { nativePort = null; }
 
@@ -183,6 +184,38 @@
   };
 
   // <head> may not exist yet at the very start: put the style back once it does.
+  // For now (debug): the numbers behind the room under the status bar, and the first bar pinned near the top.
+  const probe = () => {
+    const vv = window.visualViewport;
+    let bar = '';
+    for (const el of document.elementsFromPoint(innerWidth / 2, Math.max(1, room() + 2))) {
+      if (el === veil) continue;
+      for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+        const cs = getComputedStyle(e);
+        if (cs.position === 'fixed' || cs.position === 'sticky') {
+          const r = e.getBoundingClientRect();
+          bar = (e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '')) +
+            ' ' + cs.position + ' top=' + cs.top + ' rect.top=' + Math.round(r.top) + ' moved=' + moved.has(e);
+          break;
+        }
+      }
+      if (bar) break;
+    }
+    nativePort.postMessage({
+      kind: 'probe',
+      devicePixelRatio: window.devicePixelRatio,
+      'top（CSS px）': top,
+      fit, 'room（CSS px）': room(),
+      'visualViewport.scale': vv ? vv.scale : '-',
+      innerWidth, 'screen.width': screen.width,
+      'html padding-top': getComputedStyle(document.documentElement).paddingTop,
+      'body margin-top': document.body ? getComputedStyle(document.body).marginTop : '-',
+      'body padding-top': document.body ? getComputedStyle(document.body).paddingTop : '-',
+      scrollY: Math.round(scrollY),
+      '状态栏下的固定栏': bar || '（无）',
+    });
+  };
+
   // The zoom is known once the page is laid out, and again after a turn of the phone.
   const refit = () => { if (measure()) { restore(); css(); fix(); } };
   document.addEventListener('DOMContentLoaded', () => { refit(); css(); fix(); }, { once: true });
