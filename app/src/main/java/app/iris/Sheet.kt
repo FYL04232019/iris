@@ -161,15 +161,18 @@ class Sheet(val a: Activity, title: String?) {
     }
 
     /**
-     * Opened by a finger from below (the page menu's pull-up): the sheet comes up with the finger.
-     * [Pull.move] with how far the finger has come up; [Pull.release] with its speed (up: negative):
-     * past half the sheet's height (or flung up) it opens, else it goes back down and closes.
+     * Opened by a finger from below (the page menu's pull-up): the sheet comes up with the finger,
+     * and once the finger has come up [POP] it springs fully open by itself (the rest of the swipe
+     * does nothing more). Let go before that: it goes back down and closes.
      */
     inner class Pull {
-        fun move(up: Float) = setDrag(fullHeight() - up)
-        fun release(vy: Float) {
-            if (fullHeight() - box.translationY > fullHeight() / 2f || vy < -1500) settle(0f) else close()
+        private var popped = false
+        fun move(up: Float) {
+            if (popped) return
+            if (up >= Ui.dp(a, POP)) { popped = true; settle(0f); return }
+            setDrag(fullHeight() - up)
         }
+        fun release(@Suppress("UNUSED_PARAMETER") vy: Float) { if (!popped) close() }
     }
 
     fun pull(): Pull {
@@ -274,6 +277,9 @@ class Sheet(val a: Activity, title: String?) {
     }
 
     companion object {
+        /** How far (dp) a finger pulls the page menu up before it springs open. */
+        const val POP = 56
+
         /** A question with two answers: 取消 / [verb]. */
         fun ask(a: Activity, title: String, text: String?, verb: String, go: () -> Unit) {
             Sheet(a, title).apply {

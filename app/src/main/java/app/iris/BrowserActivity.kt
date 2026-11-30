@@ -81,7 +81,7 @@ class BrowserActivity : Activity() {
             background = Ui.round(c, 0x80808892.toInt(), 2)
             alpha = 0f
         }
-        stage.addView(hint, android.widget.FrameLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 4), android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL))
+        stage.addView(hint, android.widget.FrameLayout.LayoutParams(Ui.dp(c, 64), Ui.dp(c, 4), android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL))
         root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         Ui.fitBars(root, head, 0)
         setContentView(root)
