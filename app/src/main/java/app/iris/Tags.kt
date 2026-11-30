@@ -187,6 +187,11 @@ object Tags {
             })
         }
         s.box.addView(dots, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 4); bottomMargin = Ui.dp(a, 8) })
+        s.label("截图遮挡（标了它：它和带它的站点都遮）")
+        s.choose(listOf("不标记", "标为隐私"), if (tag in Nav.secret) 1 else 0) { i ->
+            if (i == 1) Nav.secret += tag else Nav.secret -= tag
+            Nav.save(a); done()
+        }
         s.buttons(
             "取消" to { true },
             "保存" to {

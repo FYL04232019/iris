@@ -5,8 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** [app]: opened like an app (no address bar). [tags]: in the order they were picked. */
-class Site(var title: String, var url: String, var app: Boolean = false, var tags: MutableList<String> = mutableListOf())
+/** [app]: opened like an app (no address bar). [tags]: in the order they were picked. [secret]: veiled for screenshots (隐私遮挡). */
+class Site(var title: String, var url: String, var app: Boolean = false, var tags: MutableList<String> = mutableListOf(), var secret: Boolean = false)
 
 /**
  * A block on the home page: the sites with exactly the same tags (in any order). Its heading shows
@@ -28,6 +28,8 @@ object Nav {
     val tags = mutableListOf<String>()
     /** A tag's colour: an index into [Tags.PALETTE]. */
     val colors = HashMap<String, Int>()
+    /** Tags marked private: veiled, and every site that has one (隐私遮挡 → 只遮标记的). */
+    val secret = HashSet<String>()
     /** The blocks' order once the user has moved one; null: sorted by their tags. */
     var order: MutableList<String>? = null
     private var loaded = false
@@ -50,21 +52,22 @@ object Nav {
     }
 
     /** Everything as one file (also the export). */
-    class Data(val sites: List<Site>, val tags: List<String>, val colors: Map<String, Int>, val order: List<String>?)
+    class Data(val sites: List<Site>, val tags: List<String>, val colors: Map<String, Int>, val order: List<String>?, val secret: Set<String> = emptySet())
 
     private fun set(d: Data) {
         sites.clear(); sites += d.sites
         tags.clear(); tags += d.tags
         colors.clear(); colors += d.colors
+        secret.clear(); secret += d.secret
         order = d.order?.toMutableList()
         tidy()
     }
 
     fun toJson(): String = JSONObject().put("iris", "nav").put("version", 2)
         .put("sites", JSONArray().apply {
-            sites.forEach { put(JSONObject().put("title", it.title).put("url", it.url).put("app", it.app).put("tags", JSONArray(it.tags))) }
+            sites.forEach { put(JSONObject().put("title", it.title).put("url", it.url).put("app", it.app).put("tags", JSONArray(it.tags)).apply { if (it.secret) put("secret", true) }) }
         })
-        .put("tags", JSONArray().apply { tags.forEach { put(JSONObject().put("name", it).put("color", colors[it] ?: 0)) } })
+        .put("tags", JSONArray().apply { tags.forEach { put(JSONObject().put("name", it).put("color", colors[it] ?: 0).apply { if (it in secret) put("secret", true) }) } })
         .apply { order?.let { put("order", JSONArray(it)) } }
         .toString(2)
 
@@ -74,10 +77,11 @@ object Nav {
         val out = mutableListOf<Site>()
         fun site(x: JSONObject, tags: List<String>): Site? {
             val url = x.optString("url")
-            return if (url.isBlank()) null else Site(x.optString("title", url), url, x.optBoolean("app", false), tags.toMutableList())
+            return if (url.isBlank()) null else Site(x.optString("title", url), url, x.optBoolean("app", false), tags.toMutableList(), x.optBoolean("secret", false))
         }
         val names = mutableListOf<String>()
         val colors = HashMap<String, Int>()
+        val hidden = HashSet<String>()
         if (o.has("groups")) {
             val arr = o.getJSONArray("groups")
             for (i in 0 until arr.length()) {
@@ -97,12 +101,12 @@ object Nav {
                 for (i in 0 until t.length()) {
                     val x = t.getJSONObject(i)
                     val n = x.optString("name").trim()
-                    if (n.isNotEmpty() && n !in names) { names += n; colors[n] = x.optInt("color", 0) }
+                    if (n.isNotEmpty() && n !in names) { names += n; colors[n] = x.optInt("color", 0); if (x.optBoolean("secret")) hidden += n }
                 }
             }
         }
         val order = o.optJSONArray("order")?.let { a -> (0 until a.length()).map { a.getString(it) } }
-        return Data(out, names, colors, order)
+        return Data(out, names, colors, order, hidden)
     }
 
     /** "PT · 国内 · 通用" → PT, 国内, 通用. */
@@ -110,7 +114,7 @@ object Nav {
 
     /** Merge: sites not already here (same address) are added, with their tags. */
     fun merge(d: Data) {
-        d.tags.forEach { t -> if (t !in tags) { tags += t; d.colors[t]?.let { colors[t] = it } } }
+        d.tags.forEach { t -> if (t !in tags) { tags += t; d.colors[t]?.let { colors[t] = it }; if (t in d.secret) secret += t } }
         d.sites.forEach { s -> if (sites.none { same(it.url, s.url) }) sites += s }
         tidy()
     }
@@ -138,6 +142,7 @@ object Nav {
         val used = sites.flatMap { it.tags }.toSet()
         tags.retainAll(used)
         colors.keys.retainAll(used)
+        secret.retainAll(used)
         tags.forEach { t -> if (t !in colors) colors[t] = freeColor() }
         order?.retainAll(sections().map { it.key }.toSet() + "")
     }
@@ -160,6 +165,7 @@ object Nav {
             if (i >= 0) tags[i] = n
             colors[from]?.let { colors[n] = it }
         }
+        if (from in secret) { secret.remove(from); secret += n }
         tags.remove(from)
         colors.remove(from)
         order = order?.map { k -> keyOf(k.split("\u0001").map { if (it == from) n else it }.filter { it.isNotEmpty() }) }?.distinct()?.toMutableList()
@@ -170,6 +176,7 @@ object Nav {
         sites.forEach { it.tags.remove(tag) }
         tags.remove(tag)
         colors.remove(tag)
+        secret.remove(tag)
     }
 
     private fun rank(t: String) = tags.indexOf(t).let { if (it < 0) Int.MAX_VALUE else it }

@@ -94,6 +94,8 @@ object ScriptInstall {
             if (sc.meta.description.isNotBlank()) append("\n" + sc.meta.description)
         })
         s.row(if (sc.enabled) "停用" else "启用") { Scripts.setEnabled(a, sc, !sc.enabled); done() }
+        val secret = sc.id in Look.secretApps(a)
+        s.row(if (secret) "取消隐私（已标为隐私）" else "标为隐私") { Look.setSecretApp(a, sc.id, !secret); done() }
         Scripts.updateFrom(sc)?.let { u -> s.row("检查更新") { fromUrl(a, u) } }
         s.row("删除", danger = true) {
             Sheet.ask(a, "删除 ${sc.meta.name}", "它存下的数据也会一起删掉。", "删除") { Scripts.remove(a, sc); done() }

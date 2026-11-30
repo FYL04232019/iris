@@ -30,6 +30,32 @@ object Look {
     fun setColor(c: Context, color: Int) = prefs(c).edit().putString("bg", BG_COLOR).putInt("color", color).apply()
     fun setLayout(c: Context, layout: String) = prefs(c).edit().putString("layout", layout).apply()
 
+    // ---- 隐私遮挡: for screenshots, the apps' and sites' icons and names (and the tags) are blurred ----
+
+    const val VEIL_OFF = 0
+    const val VEIL_ALL = 1
+    const val VEIL_MARKED = 2
+
+    fun veil(c: Context) = prefs(c).getInt("veil", VEIL_OFF)
+    fun setVeil(c: Context, v: Int) = prefs(c).edit().putInt("veil", v).apply()
+
+    /** Apps (by their id) marked private. */
+    fun secretApps(c: Context): Set<String> = prefs(c).getStringSet("secretApps", emptySet()) ?: emptySet()
+    fun setSecretApp(c: Context, id: String, on: Boolean) =
+        prefs(c).edit().putStringSet("secretApps", secretApps(c).toMutableSet().apply { if (on) add(id) else remove(id) }).apply()
+
+    fun hidesTag(c: Context, t: String) = when (veil(c)) { VEIL_ALL -> true; VEIL_MARKED -> t in Nav.secret; else -> false }
+    fun hidesSite(c: Context, s: Site) = when (veil(c)) { VEIL_ALL -> true; VEIL_MARKED -> s.secret || s.tags.any { it in Nav.secret }; else -> false }
+    fun hidesApp(c: Context, id: String) = when (veil(c)) { VEIL_ALL -> true; VEIL_MARKED -> id in secretApps(c); else -> false }
+
+    /** Blurred (Android 12+); before that, not drawn (its place kept). */
+    fun blur(v: android.view.View) {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val r = Ui.dp(v.context, 6).toFloat()
+            v.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.DECAL))
+        } else v.visibility = android.view.View.INVISIBLE
+    }
+
     /** How many strips to a row (0: the icon grid). */
     fun columns(c: Context): Int = layout(c).removePrefix("strip").toIntOrNull() ?: 0
 

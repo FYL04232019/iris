@@ -28,6 +28,8 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
     private lateinit var more: TextView
+    /** Shown while 隐私遮挡 is on; tap: off. */
+    private lateinit var eye: TextView
     private lateinit var outer: FrameLayout
     private lateinit var scroll: ScrollView
     private lateinit var backdrop: ImageView
@@ -62,6 +64,13 @@ class MainActivity : Activity() {
             background = Ui.round(c, Ui.CARD, 22)
             setOnClickListener { moreMenu() }
         }
+        eye = Ui.text(c, "👁", 16f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = Ui.round(c, Ui.ACCENT, 22)
+            contentDescription = "关闭隐私遮挡"
+            setOnClickListener { Look.setVeil(c, Look.VEIL_OFF); render() }
+        }
+        top.addView(eye, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
         top.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
         col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)))
         list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
@@ -126,6 +135,7 @@ class MainActivity : Activity() {
         list.removeAllViews()
         slots.clear()
         Scripts.load(c)
+        eye.visibility = if (Look.veil(c) == Look.VEIL_OFF) View.GONE else View.VISIBLE
         // The apps first, right under the search box, with no heading (as a phone's top row).
         if (Scripts.list.isNotEmpty()) {
             grid(Scripts.list.map { sc ->
@@ -133,6 +143,7 @@ class MainActivity : Activity() {
                     // An app with a screen of its own opens it; long press (or any other): its sheet.
                     v.setOnClickListener { if (sc.meta.home && sc.enabled) openHome(sc) else ScriptInstall.manage(c, sc) { render() } }
                     hold(v, Slot(v, script = sc)) { ScriptInstall.manage(c, sc) { render() } }
+                    if (Look.hidesApp(c, sc.id)) Look.blur(v)
                 }
             }, Ui.dp(c, 16))
         }
@@ -144,6 +155,7 @@ class MainActivity : Activity() {
             val (pill, parts) = Tags.pill(c, listOf(only))
             parts[0].text = "$only  ✕"
             parts[0].setOnClickListener { filter = null; render() }
+            if (Look.hidesTag(c, only)) Look.blur(parts[0])
             bar.addView(pill, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = Ui.dp(c, 8) })
             list.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 20) })
         }
@@ -153,7 +165,10 @@ class MainActivity : Activity() {
         Nav.sections().filter { only == null || only in it.tags }.forEach { sec ->
             if (sec.tags.isNotEmpty()) {
                 val (pill, parts) = Tags.pill(c, sec.tags)
-                parts.forEachIndexed { i, p -> p.setOnClickListener { filter = sec.tags[i]; render(); scroll.scrollTo(0, 0) } }
+                parts.forEachIndexed { i, p ->
+                    p.setOnClickListener { filter = sec.tags[i]; render(); scroll.scrollTo(0, 0) }
+                    if (Look.hidesTag(c, sec.tags[i])) Look.blur(p)
+                }
                 val head = FrameLayout(c).apply { addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)) }
                 hold(head, Slot(head, section = sec.key), parts) { sectionMenu(sec) }
                 head.clipChildren = false
@@ -163,6 +178,7 @@ class MainActivity : Activity() {
                 (if (cols == 0) tile(st.title, st.url, { go(st.url, st.app) }, null) else strip(st, cols)).also { v ->
                     if (cols != 0) v.setOnClickListener { go(st.url, st.app) }
                     hold(v, Slot(v, section = sec.key, site = st)) { siteMenu(st) }
+                    if (cols == 0 && Look.hidesSite(c, st)) Look.blur(v)
                 }
             }
             if (cols == 0) grid(views, 0) else stripRows(views, cols)
@@ -263,6 +279,8 @@ class MainActivity : Activity() {
                 }, FrameLayout.LayoutParams(-1, -1))
             }
         }
+        // 隐私遮挡: its icon and name blurred, its colour and shape left.
+        if (Look.hidesSite(c, st)) { Look.blur(face); Look.blur(name) }
         return row
     }
 
@@ -521,7 +539,11 @@ class MainActivity : Activity() {
     }
 
     private fun moreMenu() {
+        val c = this
         Sheet(this, null).apply {
+            // 隐私遮挡 first: picked, the sheet goes at once (ready for the screenshot).
+            label("隐私遮挡（截图前打开）")
+            choose(listOf("关", "全部遮挡", "只遮标记的"), Look.veil(c)) { i -> Look.setVeil(c, i); close(); render() }
             row("外观") { lookSheet() }
             row("标签管理") { Tags.manage(this@MainActivity) { render() } }
             row("导出导航") { exportNav() }
@@ -631,6 +653,7 @@ class MainActivity : Activity() {
         Sheet(this, s.title).apply {
             row("编辑") { SiteEdit.open(this@MainActivity, "", "", existing = s) { render() } }
             row("添加到桌面") { Shortcuts.pin(this@MainActivity, s.title, s.url, s.app) }
+            row(if (s.secret) "取消隐私（已标为隐私）" else "标为隐私") { s.secret = !s.secret; saved() }
             row("删除", danger = true) { Nav.sites.remove(s); saved() }
         }.show()
     }

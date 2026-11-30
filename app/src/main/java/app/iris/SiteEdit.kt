@@ -17,6 +17,8 @@ object SiteEdit {
         s.label("模式")
         // 原生模式 (no address bar, like an app) first, 网页模式 after.
         val how = s.choose(listOf("原生模式", "网页模式"), if (existing?.app == true) 0 else 1)
+        s.label("截图遮挡")
+        val veil = s.choose(listOf("不标记", "标为隐私"), if (existing?.secret == true) 1 else 0)
         s.buttons(
             "取消" to { true },
             "保存" to save@{
@@ -31,9 +33,10 @@ object SiteEdit {
                     site.title = n
                     site.url = u
                     site.app = how() == 0
+                    site.secret = veil() == 1
                     // Same tags in another order: it stays where it is.
                     if (Nav.keyOf(site.tags) != Nav.keyOf(t)) site.tags = t.toMutableList()
-                } else Nav.sites += Site(n, u, how() == 0, t.toMutableList())
+                } else Nav.sites += Site(n, u, how() == 0, t.toMutableList(), veil() == 1)
                 Nav.save(a)
                 done()
                 true
