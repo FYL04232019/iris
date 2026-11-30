@@ -22,7 +22,7 @@
   let style = null;
   const moved = new Map(); // element → its own inline top (value, priority)
 
-  // App mode: the status bar is covered in the page's own colour, solid, and a band 16px below it
+  // App mode: the status bar is covered in the page's own colour, solid, and a band 8px below it
   // fades from that colour to clear, so what scrolls up fades into the page instead of being cut or
   // blurred (as chat apps do under their title bar). Clicks pass through; it lives in a closed shadow
   // root with no text, so scripts reading or clicking the page never meet it.
@@ -58,7 +58,7 @@
     const k = vv && vv.scale > 0 ? vv.scale : 1;
     const x = vv ? vv.offsetLeft : 0, y = vv ? vv.offsetTop : 0, w = vv ? vv.width : innerWidth;
     veil.style.cssText = 'all:initial;position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;' +
-      'height:' + ((top + 16) / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
+      'height:' + ((top + 8) / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
     const c = pageColor();
     veilInner.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
       'background:linear-gradient(to bottom,' + c + ' 0,' + c + ' ' + (top / k) + 'px,transparent 100%)';
