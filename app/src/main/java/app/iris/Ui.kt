@@ -15,6 +15,7 @@ object Ui {
     val MUTED = Color.parseColor("#676A74")
     val ACCENT = Color.parseColor("#057394")
     val DANGER = Color.parseColor("#B3261E")
+    val LINE = Color.parseColor("#C9CDD8")
     val FIELD = Color.parseColor("#EEF2F8")
 
     fun dp(c: Context, v: Int): Int =

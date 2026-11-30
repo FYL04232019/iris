@@ -20,7 +20,7 @@ class BrowserActivity : Activity() {
     private lateinit var star: TextView
     private lateinit var head: LinearLayout
     private lateinit var bar: LinearLayout
-    private lateinit var menuBtn: TextView
+    private lateinit var hint: View
     private var shown: GeckoSession? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,27 +71,16 @@ class BrowserActivity : Activity() {
             setOnClickListener { Tabs.current?.let { Tabs.close(it) } }
         }
         bar.addView(close, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
-        // •••: the same menu as in app mode (and the scripts' menu commands).
-        val more = Ui.text(c, "•••", 11f, Ui.FG, bold = true).apply {
-            gravity = android.view.Gravity.CENTER
-            background = Ui.round(c, Ui.CARD, 18)
-            setOnClickListener { appMenu() }
-        }
-        bar.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
         head.addView(bar)
         root.addView(head)
         view = IrisGeckoView(c).apply { importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES }
-        val stage = android.widget.FrameLayout(c)
+        val stage = PullUp(c)
         stage.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
-        // App mode: no address bar; this small button brings the menu.
-        // It can be dragged anywhere (a site may have its own button where it sits); it stays there.
-        menuBtn = Ui.text(c, "•••", 11f, android.graphics.Color.WHITE, bold = true).apply {
-            gravity = android.view.Gravity.CENTER
-            background = Ui.round(c, 0x66000000, 16)
-            visibility = android.view.View.GONE
+        hint = View(c).apply {
+            background = Ui.round(c, 0x80808892.toInt(), 2)
+            alpha = 0f
         }
-        stage.addView(menuBtn, android.widget.FrameLayout.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32), android.view.Gravity.TOP or android.view.Gravity.START))
-        draggable(menuBtn, stage)
+        stage.addView(hint, android.widget.FrameLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 4), android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL))
         root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         Ui.fitBars(root, head, 0)
         setContentView(root)
@@ -215,42 +204,6 @@ class BrowserActivity : Activity() {
         window.insetsController?.setSystemBarsAppearance(if (light) look else 0, look)
     }
 
-    /** A small button that can be dragged; a tap opens the menu; where it was left is kept. */
-    private fun draggable(btn: android.view.View, area: android.view.View) {
-        val prefs = getSharedPreferences("iris", MODE_PRIVATE)
-        area.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (area.width == 0) return@addOnLayoutChangeListener
-            btn.x = prefs.getFloat("menuX", 1f) * (area.width - btn.width)
-            btn.y = prefs.getFloat("menuY", 0.62f) * (area.height - btn.height)
-            keepButtonIn()
-        }
-        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
-        var downX = 0f; var downY = 0f; var startX = 0f; var startY = 0f; var dragging = false
-        btn.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY; startX = v.x; startY = v.y; dragging = false
-                }
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX; val dy = e.rawY - downY
-                    if (!dragging && Math.hypot(dx.toDouble(), dy.toDouble()) > slop) dragging = true
-                    if (dragging) {
-                        v.x = (startX + dx).coerceIn(0f, (area.width - v.width).toFloat())
-                        val minY = if (head.visibility == android.view.View.GONE) statusTop().toFloat() else 0f
-                        v.y = (startY + dy).coerceIn(minY, (area.height - v.height).toFloat())
-                    }
-                }
-                android.view.MotionEvent.ACTION_UP -> {
-                    if (dragging) prefs.edit()
-                        .putFloat("menuX", v.x / maxOf(1, area.width - v.width))
-                        .putFloat("menuY", v.y / maxOf(1, area.height - v.height)).apply()
-                    else appMenu()
-                }
-            }
-            true
-        }
-    }
-
     /**
      * Browse mode: the address bar on top, under the status bar. App mode: the page runs up under
      * the status bar (its icons over the page, dark or light to suit); the page itself makes room
@@ -260,11 +213,10 @@ class BrowserActivity : Activity() {
     private fun applyMode(s: GeckoSession) {
         val app = Tabs.isApp(s)
         head.visibility = if (app) android.view.View.GONE else android.view.View.VISIBLE
-        menuBtn.visibility = if (app) android.view.View.VISIBLE else android.view.View.GONE
         showBar(!app)
         if (app) paintTop(tints[s] ?: android.graphics.Color.WHITE) else paintTop(Ui.BG)
         tellPage(s)
-        keepButtonIn()
+        if (hinted.add(s)) showHint()
     }
 
     private fun statusTop(): Int =
@@ -306,18 +258,93 @@ class BrowserActivity : Activity() {
         }, "iris")
     }
 
-    /** The ••• button stays out of the status bar's strip. */
-    private fun keepButtonIn() {
-        val min = if (head.visibility == android.view.View.GONE) statusTop().toFloat() else 0f
-        if (menuBtn.y < min) menuBtn.y = min
+    // The page's menu comes up from the bottom: a swipe up that starts in the strip just above the
+    // navigation (gesture) bar, the sheet following the finger. A tap there still reaches the page.
+    // Where it is is shown for a moment: on a tab's first showing and after the menu goes.
+    private val hinted = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
+    private var pulling: Sheet.Pull? = null
+
+    /** The bottom of the strip (screen y): the navigation bar's top, or the stage's bottom above the keyboard. */
+    private fun stripBottom(stage: View): Int {
+        val loc = IntArray(2)
+        stage.getLocationOnScreen(loc)
+        val nav = window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
+        return minOf(loc[1] + stage.height, window.decorView.height - nav)
     }
 
-    /** The page's menu (••• in either mode), with the menu commands the page's scripts registered. */
-    private fun appMenu() {
-        val t = Tabs.current ?: return
+    private fun showHint() {
+        val stage = hint.parent as? View ?: return
+        stage.post {
+            val gap = (stage.height - (stripBottom(stage) - IntArray(2).also { stage.getLocationOnScreen(it) }[1])).coerceAtLeast(0)
+            (hint.layoutParams as android.widget.FrameLayout.LayoutParams).bottomMargin = gap + Ui.dp(this, 8)
+            hint.requestLayout()
+            hint.animate().cancel()
+            hint.alpha = 0f
+            hint.animate().alpha(1f).setDuration(200).withEndAction {
+                hint.animate().alpha(0f).setStartDelay(1300).setDuration(400).start()
+            }.start()
+        }
+    }
+
+    private inner class PullUp(c: android.content.Context) : android.widget.FrameLayout(c) {
+        private var downX = 0f
+        private var downY = 0f
+        private var armed = false
+        private var tracker: android.view.VelocityTracker? = null
+        private val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
+
+        // Watched in dispatchTouchEvent (the page cannot opt out of it, as it could of interception):
+        // once the swipe is ours, the page gets a cancel and the rest of the gesture moves the sheet.
+        override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+            val p = pulling
+            if (p != null) {
+                tracker?.addMovement(e)
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_MOVE -> p.move(downY - e.rawY)
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        tracker?.computeCurrentVelocity(1000)
+                        p.release(tracker?.yVelocity ?: 0f)
+                        tracker?.recycle(); tracker = null
+                        pulling = null
+                    }
+                }
+                return true
+            }
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    val bottom = stripBottom(this)
+                    armed = e.rawY <= bottom && e.rawY >= bottom - Ui.dp(context, 24)
+                    downX = e.rawX; downY = e.rawY
+                }
+                android.view.MotionEvent.ACTION_MOVE -> if (armed) {
+                    val up = downY - e.rawY
+                    if (up > slop && up > Math.abs(e.rawX - downX)) {
+                        armed = false
+                        val sheet = pageMenu()
+                        if (sheet != null) {
+                            val cancel = android.view.MotionEvent.obtain(e).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                            pulling = sheet.pull()
+                            tracker = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+                            pulling?.move(up)
+                            return true
+                        }
+                    }
+                    if (e.rawY - downY > slop || Math.abs(e.rawX - downX) > slop) armed = false
+                }
+            }
+            return super.dispatchTouchEvent(e)
+        }
+    }
+
+    /** The page's menu (pulled up from the bottom), with the menu commands the page's scripts registered. */
+    private fun pageMenu(): Sheet? {
+        val t = Tabs.current ?: return null
         val u = urls[t] ?: ""
         val app = Tabs.isApp(t)
-        Sheet(this, titles[t]?.takeIf { it.isNotBlank() } ?: u).apply {
+        return Sheet(this, titles[t]?.takeIf { it.isNotBlank() } ?: u).apply {
+            afterClose = { showHint() }
             note(u)
             menus[t].orEmpty().forEach { (id, name) ->
                 row(name) { runCatching { ports[t]?.postMessage(org.json.JSONObject().put("kind", "menu-run").put("id", id)) } }
@@ -332,7 +359,7 @@ class BrowserActivity : Activity() {
             else row("切到原生模式") { Tabs.setApp(t, true); applyMode(t) }
             row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, app) }
             row("关闭标签", danger = true) { Tabs.close(t) }
-        }.show()
+        }
     }
 
     /** Menu commands (GM_registerMenuCommand) the scripts on each tab's page registered: id → name. */

@@ -30,12 +30,63 @@ class Sheet(val a: Activity, title: String?) {
             return super.dispatchKeyEvent(event)
         }
     }
+    private val dim = android.graphics.drawable.ColorDrawable(Color.argb(82, 0, 0, 0))
     private var imeShown = false
-    val box = LinearLayout(a).apply {
+
+    // The sheet: dragged down (from anywhere on it), it follows the finger; let go past a third
+    // of its height (or flung down) and it closes, else it goes back up.
+    val box = object : LinearLayout(a) {
+        private var downY = 0f
+        private var dragging = false
+        private val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop
+        private var tracker: android.view.VelocityTracker? = null
+
+        override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { downY = e.rawY; dragging = false }
+                android.view.MotionEvent.ACTION_MOVE -> if (!dragging && e.rawY - downY > slop && !scrolledInside(e)) {
+                    dragging = true
+                    downY = e.rawY
+                    return true
+                }
+            }
+            return false
+        }
+
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            if (tracker == null) tracker = android.view.VelocityTracker.obtain()
+            tracker?.addMovement(e)
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { downY = e.rawY; return true }
+                android.view.MotionEvent.ACTION_MOVE -> setDrag((e.rawY - downY).coerceAtLeast(0f))
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    tracker?.computeCurrentVelocity(1000)
+                    val vy = tracker?.yVelocity ?: 0f
+                    tracker?.recycle(); tracker = null
+                    dragging = false
+                    if (translationY > height / 3f || vy > 1500) close() else settle(0f)
+                }
+            }
+            return true
+        }
+
+        /** A list inside the sheet that can still scroll up takes the drag itself. */
+        private fun scrolledInside(e: android.view.MotionEvent): Boolean {
+            fun find(v: View): Boolean {
+                if (v.canScrollVertically(-1)) {
+                    val r = android.graphics.Rect(); v.getGlobalVisibleRect(r)
+                    if (r.contains(e.rawX.toInt(), e.rawY.toInt())) return true
+                }
+                if (v is ViewGroup) for (k in 0 until v.childCount) if (find(v.getChildAt(k))) return true
+                return false
+            }
+            return find(this)
+        }
+    }.apply {
         orientation = LinearLayout.VERTICAL
         val r = Ui.dp(a, 16).toFloat()
         background = GradientDrawable().apply { setColor(Ui.CARD); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
-        setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12))
+        setPadding(Ui.dp(a, 16), Ui.dp(a, 8), Ui.dp(a, 16), Ui.dp(a, 12))
         isClickable = true  // taps on the sheet stay on it
     }
     private val base = Ui.dp(a, 12)
@@ -43,17 +94,20 @@ class Sheet(val a: Activity, title: String?) {
     private var open = false
 
     init {
+        // Material 3's drag handle: the sheet can be pulled down.
+        box.addView(View(a).apply { background = Ui.round(a, Ui.LINE, 2) },
+            LinearLayout.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = Ui.dp(a, 8) })
         if (title != null) box.addView(Ui.text(a, title, 16f, bold = true).apply {
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
     }
 
-    /** Called once when the sheet goes, however it goes (a button, a tap outside, back). */
+    /** Called once when the sheet goes, however it goes (a button, a tap outside, back, pulled down). */
     fun onClose(f: () -> Unit) { closing = f }
 
-    fun show(): Sheet {
-        layer.setBackgroundColor(Color.argb(82, 0, 0, 0))
+    private fun attach() {
+        layer.background = dim
         layer.isFocusable = true
         layer.isFocusableInTouchMode = true
         layer.setOnClickListener { close() }  // a tap outside the sheet
@@ -68,10 +122,60 @@ class Sheet(val a: Activity, title: String?) {
         (a.window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
         layer.requestApplyInsets()
         layer.requestFocus()
-        layer.alpha = 0f
-        layer.animate().alpha(1f).setDuration(120).start()
         open = true
+    }
+
+    /** The sheet's height, before it is laid out too. */
+    private fun fullHeight(): Float {
+        if (box.height > 0) return box.height.toFloat()
+        val w = a.window.decorView.width
+        box.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        return box.measuredHeight.toFloat()
+    }
+
+    /** How far down from open the sheet is (0: open); the dim follows. */
+    private fun setDrag(down: Float) {
+        val h = fullHeight().coerceAtLeast(1f)
+        box.translationY = down.coerceIn(0f, h)
+        dim.alpha = (255 * (1f - box.translationY / h)).toInt().coerceIn(0, 255)
+    }
+
+    private fun settle(to: Float, then: (() -> Unit)? = null) {
+        val from = box.translationY
+        android.animation.ValueAnimator.ofFloat(from, to).apply {
+            duration = 180
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { setDrag(it.animatedValue as Float) }
+            if (then != null) addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) { then() }
+            })
+            start()
+        }
+    }
+
+    fun show(): Sheet {
+        attach()
+        setDrag(fullHeight())
+        settle(0f)
         return this
+    }
+
+    /**
+     * Opened by a finger from below (the page menu's pull-up): the sheet comes up with the finger.
+     * [Pull.move] with how far the finger has come up; [Pull.release] with its speed (up: negative):
+     * past half the sheet's height (or flung up) it opens, else it goes back down and closes.
+     */
+    inner class Pull {
+        fun move(up: Float) = setDrag(fullHeight() - up)
+        fun release(vy: Float) {
+            if (fullHeight() - box.translationY > fullHeight() / 2f || vy < -1500) settle(0f) else close()
+        }
+    }
+
+    fun pull(): Pull {
+        attach()
+        setDrag(fullHeight())
+        return Pull()
     }
 
     fun close() {
@@ -80,10 +184,14 @@ class Sheet(val a: Activity, title: String?) {
         a.currentFocus?.let { f ->
             a.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(f.windowToken, 0)
         }
-        (layer.parent as? ViewGroup)?.removeView(layer)
         closing?.invoke()
         closing = null
+        settle(fullHeight()) { (layer.parent as? ViewGroup)?.removeView(layer) }
+        afterClose?.invoke()
     }
+
+    /** Told after the sheet goes (the page menu: to show where it comes from). */
+    var afterClose: (() -> Unit)? = null
 
     /** A tappable row (44dp). [danger]: in red. */
     fun row(label: String, danger: Boolean = false, onClick: () -> Unit): TextView {
