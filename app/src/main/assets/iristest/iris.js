@@ -37,47 +37,6 @@
     };
     return pick(document.body) || pick(document.documentElement) || 'rgb(255, 255, 255)';
   };
-  // The colour right under the status bar: the first thing there with a colour of its own (its
-  // background colour; a gradient's first colour; a picture's average along its top), else the page's.
-  const pictures = new Map(); // picture address → its colour ('' while being worked out)
-  const pictureColor = (u) => {
-    if (pictures.has(u)) return pictures.get(u) || null;
-    pictures.set(u, '');
-    (async () => {
-      const blob = await get(u);
-      if (!blob) return;
-      const img = await createImageBitmap(blob);
-      const c = document.createElement('canvas');
-      c.width = 16; c.height = 4;
-      const g = c.getContext('2d');
-      g.drawImage(img, 0, 0, img.width, Math.max(1, img.height / 4), 0, 0, 16, 4);
-      const d = g.getImageData(0, 0, 16, 4).data;
-      let r = 0, gg = 0, b = 0, n = 0;
-      for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 128) continue; r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; }
-      if (!n) return;
-      pictures.set(u, 'rgb(' + Math.round(r / n) + ', ' + Math.round(gg / n) + ', ' + Math.round(b / n) + ')');
-      place();
-    })().catch(() => {});
-    return null;
-  };
-  const colorUnder = () => {
-    const y = Math.max(1, room() + 1);
-    let el = null;
-    for (const e of document.elementsFromPoint(innerWidth / 2, y)) { if (e !== veil) { el = e; break; } }
-    for (let e = el; e; e = e.parentElement) {
-      const cs = getComputedStyle(e);
-      const bi = cs.backgroundImage;
-      if (bi && bi !== 'none') {
-        const url = /url\(["']?([^"')]+)["']?\)/.exec(bi);
-        if (url) { const c = pictureColor(new URL(url[1], location.href).href); if (c) return c; }
-        else { const first = /rgba?\([^)]+\)|#[0-9a-f]{3,8}/i.exec(bi); if (first) return first[0]; }
-      }
-      const c = cs.backgroundColor;
-      if (c && c !== 'transparent' && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(c)) return c;
-    }
-    return pageColor();
-  };
-
   const frost = () => {
     if (!top) { if (veil) { veil.remove(); veil = null; veilInner = null; veilTint = null; } return; }
     if (!veil) {
@@ -100,7 +59,7 @@
     const x = vv ? vv.offsetLeft : 0, y = vv ? vv.offsetTop : 0, w = vv ? vv.width : innerWidth;
     veil.style.cssText = 'all:initial;position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;' +
       'height:' + ((top + 8) / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
-    const c = colorUnder();
+    const c = pageColor();
     veilInner.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
       'background:linear-gradient(to bottom,' + c + ' 0,' + c + ' ' + (top / k) + 'px,transparent 100%)';
     veilTint.style.cssText = 'display:none';
@@ -153,7 +112,7 @@
   };
 
   let pending = 0;
-  const later = () => { if (!pending) pending = setTimeout(() => { pending = 0; fix(); if (veil && !veil.isConnected) frost(); else place(); }, 200); };
+  const later = () => { if (!pending) pending = setTimeout(() => { pending = 0; fix(); if (veil && !veil.isConnected) frost(); }, 200); };
 
   const apply = (on, px) => {
     const next = on ? Math.round(px / (window.devicePixelRatio || 1)) : 0;
