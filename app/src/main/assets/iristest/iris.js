@@ -22,11 +22,10 @@
   let style = null;
   const moved = new Map(); // element → its own inline top (value, priority)
 
-  // App mode: what scrolls up under the status bar is frosted (blurred, in the page's own colour);
-  // the whole status bar solid, then 2px more below it where blur and tint fade out together (a
-  // fade inside the status bar let the page show through; a longer one blurs a site's bar under it). Blur 16, tint 80%; the blur reaches 20 past the
-  // screen's sides so its ends are as dense as its middle. Clicks pass through; it lives in a closed
-  // shadow root with no text, so scripts reading or clicking the page never meet it.
+  // App mode: the status bar is covered in the page's own colour, solid, and a band 16px below it
+  // fades from that colour to clear, so what scrolls up fades into the page instead of being cut or
+  // blurred (as chat apps do under their title bar). Clicks pass through; it lives in a closed shadow
+  // root with no text, so scripts reading or clicking the page never meet it.
   let veil = null;
   let veilInner = null;
   let veilTint = null;
@@ -59,15 +58,11 @@
     const k = vv && vv.scale > 0 ? vv.scale : 1;
     const x = vv ? vv.offsetLeft : 0, y = vv ? vv.offsetTop : 0, w = vv ? vv.width : innerWidth;
     veil.style.cssText = 'all:initial;position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;' +
-      'height:' + ((top + 2) / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
+      'height:' + ((top + 16) / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
+    const c = pageColor();
     veilInner.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
-      '-webkit-backdrop-filter:blur(' + (16 / k) + 'px);backdrop-filter:blur(' + (16 / k) + 'px);' +
-      'mask-image:linear-gradient(to bottom,#000 calc(100% - ' + (2 / k) + 'px),transparent)';
-    // The tint reaches past the sides too: the width the page reports can fall a few pixels short of
-    // the screen, which left a lighter sliver at the right.
-    veilTint.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
-      'background:color-mix(in srgb,' + pageColor() + ' 80%,transparent);' +
-      'mask-image:linear-gradient(to bottom,#000 calc(100% - ' + (2 / k) + 'px),transparent)';
+      'background:linear-gradient(to bottom,' + c + ' 0,' + c + ' ' + (top / k) + 'px,transparent 100%)';
+    veilTint.style.cssText = 'display:none';
   };
   let placing = 0;
   const placeSoon = () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; place(); }); };
