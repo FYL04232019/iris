@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Iris: a ring open at the upper right, a dot in the opening (36° from it to each end of the ring);
+     orange, light at the top to deep at the bottom. 108dp canvas, inside the 66dp safe circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M57.285,33.259 A21,21 0 1,0 74.741,50.715" android:strokeWidth="8.5" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="54" android:startY="28" android:endX="54" android:endY="82"
+                android:startColor="#FFB03A" android:endColor="#F0412E"/>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M62.849,39.151 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="54" android:startY="28" android:endX="54" android:endY="82"
+                android:startColor="#FFB03A" android:endColor="#F0412E"/>
+        </aapt:attr>
+    </path>
+</vector>
