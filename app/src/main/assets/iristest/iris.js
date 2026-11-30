@@ -194,6 +194,22 @@
   document.addEventListener('DOMContentLoaded', () => { refit(); css(); fix(); }, { once: true });
   addEventListener('load', () => { refit(); fix(); frost(); }, { once: true });
   addEventListener('orientationchange', () => setTimeout(refit, 300));
+  // The phone zooms a page made for computers out once it is laid out, maybe again as wider parts
+  // load (often long before 'load' fires): follow that, until the user zooms by hand (two fingers,
+  // or a double tap). A one-finger swipe changes no zoom, so it changes nothing here.
+  let handZoomed = false;
+  let lastTap = 0;
+  addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1) handZoomed = true;
+    else if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTap < 350) handZoomed = true;
+      lastTap = now;
+    }
+  }, { capture: true, passive: true });
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', () => { if (!handZoomed) refit(); });
+  }
   addEventListener('scroll', later, { passive: true });
   addEventListener('resize', later);
 
