@@ -228,8 +228,16 @@ class BrowserActivity : Activity() {
     private fun tellPage(s: GeckoSession) {
         val port = ports[s] ?: return
         runCatching {
-            port.postMessage(org.json.JSONObject().put("app", Tabs.isApp(s)).put("top", statusTop()))
+            port.postMessage(org.json.JSONObject().put("app", Tabs.isApp(s)).put("top", statusTop()).put("needIcon", needsIcon(s)))
         }
+    }
+
+    /** A site on the home page with no icon yet: the page is asked for it (see iris.js). */
+    private fun needsIcon(s: GeckoSession): Boolean {
+        val u = urls[s].orEmpty()
+        if (!u.startsWith("http")) return false
+        val host = Icons.host(u)
+        return Nav.sites.any { Icons.host(it.url) == host } && !Icons.has(this, u)
     }
 
     /** The page's side of app mode (app.js) connects here, one port per tab. */
@@ -241,6 +249,11 @@ class BrowserActivity : Activity() {
                 port.setDelegate(object : org.mozilla.geckoview.WebExtension.PortDelegate {
                     override fun onPortMessage(message: Any, port: org.mozilla.geckoview.WebExtension.Port) {
                         val m = message as? org.json.JSONObject ?: return
+                        if (m.optString("kind") == "icon") {
+                            val u = m.optString("url")
+                            if (Nav.sites.any { Icons.host(it.url) == Icons.host(u) }) Icons.save(this@BrowserActivity, u, m.optString("png"))
+                            return
+                        }
                         if (m.optString("kind") == "menu") {
                             val items = m.optJSONArray("items") ?: org.json.JSONArray()
                             menus[t] = (0 until items.length()).map { i ->

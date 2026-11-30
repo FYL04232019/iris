@@ -58,8 +58,70 @@
 
   try {
     nativePort = browser.runtime.connectNative('iris');
-    nativePort.onMessage.addListener((m) => { if (m && 'app' in m) apply(!!m.app, m.top || 0); });
+    nativePort.onMessage.addListener((m) => {
+      if (m && 'app' in m) apply(!!m.app, m.top || 0);
+      if (m && m.needIcon) iconSoon();
+    });
   } catch (e) { nativePort = null; }
+
+  // The site's icon for the home page, taken here, in the page: Iris fetching it on its own is
+  // turned away by sites behind a check (Cloudflare and the like), the page itself is past it.
+  // Only when Iris asks (a site on the home page with no icon yet). Best first: apple-touch-icon,
+  // then the largest <link rel=icon>, then /favicon.ico; drawn at 128 px, sent as PNG.
+  let iconAsked = false;
+  const iconSoon = () => {
+    if (iconAsked) return;
+    iconAsked = true;
+    const go = () => setTimeout(() => { takeIcon().catch(() => {}); }, 800);
+    if (document.readyState === 'complete') go(); else addEventListener('load', go, { once: true });
+  };
+  const sizeOf = (l) => Math.max(0, ...String(l.getAttribute('sizes') || '').split(/\s+/).map((x) => parseInt(x, 10) || 0));
+  const takeIcon = async () => {
+    const links = [...document.querySelectorAll('link[rel]')];
+    const has = (l, w) => String(l.getAttribute('rel')).toLowerCase().split(/\s+/).includes(w);
+    const touch = links.filter((l) => has(l, 'apple-touch-icon') || has(l, 'apple-touch-icon-precomposed'));
+    const icons = links.filter((l) => has(l, 'icon')).sort((a, b) => sizeOf(b) - sizeOf(a));
+    const tries = [...touch, ...icons].map((l) => l.href).filter(Boolean);
+    tries.push(location.origin + '/favicon.ico');
+    for (const u of [...new Set(tries)]) {
+      const png = await draw(u).catch(() => null);
+      if (png) { nativePort.postMessage({ kind: 'icon', url: location.href, png }); return; }
+    }
+  };
+  // As the page would ask for it (its cookies, past its check); a file elsewhere (a CDN) as the extension.
+  const get = async (u) => {
+    const pageFetch = (typeof content !== 'undefined' && content.fetch) ? content.fetch.bind(content) : null;
+    for (const f of [pageFetch, fetch]) {
+      if (!f) continue;
+      try { const r = await f(u, { credentials: 'include' }); if (r.ok) return await r.blob(); } catch (e) { /* next */ }
+    }
+    return null;
+  };
+  const draw = async (u) => {
+    const blob = await get(u);
+    if (!blob || !blob.size) return null;
+    let img;
+    if (/svg/i.test(blob.type) || /\.svg(\?|#|$)/i.test(u)) {
+      const text = await blob.text();
+      img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
+      await img.decode();
+    } else {
+      try { img = await createImageBitmap(blob); } catch (e) {
+        // some formats (.ico in some builds) only through an <img>
+        img = new Image();
+        img.src = URL.createObjectURL(blob);
+        await img.decode();
+      }
+    }
+    const w = img.width || 128, h = img.height || 128;
+    if (Math.max(w, h) < 16) return null;
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const k = Math.min(128 / w, 128 / h);
+    c.getContext('2d').drawImage(img, (128 - w * k) / 2, (128 - h * k) / 2, w * k, h * k);
+    return c.toDataURL('image/png');
+  };
 
   // <head> may not exist yet at the very start: put the style back once it does.
   document.addEventListener('DOMContentLoaded', () => { css(); fix(); }, { once: true });

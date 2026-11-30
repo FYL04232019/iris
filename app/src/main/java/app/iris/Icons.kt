@@ -82,6 +82,25 @@ object Icons {
         return c
     }
 
+    fun has(c: Context, url: String) = file(c, host(url)).exists()
+
+    /** An icon the page itself sent (a data: URL of a PNG): kept, and used from now on. */
+    fun save(c: Context, url: String, dataUrl: String) {
+        val b64 = dataUrl.substringAfter("base64,", "")
+        if (b64.isEmpty()) return
+        val host = host(url)
+        val app = c.applicationContext
+        pool.execute {
+            val bmp = runCatching {
+                val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()?.takeIf { it.width >= 16 } ?: return@execute
+            runCatching { file(app, host).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            miss(app, host).delete()
+            main.post { mem[host] = bmp; colors.remove(host) }
+        }
+    }
+
     /** Forget a site's icon (to fetch it again). */
     fun forget(c: Context, url: String) {
         val host = host(url)
@@ -94,7 +113,7 @@ object Icons {
         connectTimeout = 8000
         readTimeout = 8000
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Iris")
+        setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14; Mobile; rv:161.0) Gecko/161.0 Firefox/161.0")
     }
 
     private fun image(u: String): Bitmap? = runCatching {
