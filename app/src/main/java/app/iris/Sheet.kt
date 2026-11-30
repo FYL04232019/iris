@@ -161,18 +161,22 @@ class Sheet(val a: Activity, title: String?) {
     }
 
     /**
-     * Opened by a finger from below (the page menu's pull-up): the sheet comes up with the finger,
-     * and once the finger has come up [POP] it springs fully open by itself (the rest of the swipe
-     * does nothing more). Let go before that: it goes back down and closes.
+     * Opened by a finger from below (the page menu's pull-up): the sheet follows the finger, up and
+     * back down. Let go: the last movement decides (up: it opens, down: it goes back down and
+     * closes); a finger that had stopped: how far it came ([POP] dp or more: open).
      */
     inner class Pull {
-        private var popped = false
-        fun move(up: Float) {
-            if (popped) return
-            if (up >= Ui.dp(a, POP)) { popped = true; settle(0f); return }
-            setDrag(fullHeight() - up)
+        fun move(up: Float) = setDrag(fullHeight() - up)
+        /** [vy]: the finger's speed when let go, px/s (up: negative). */
+        fun release(vy: Float) {
+            val still = Ui.dp(a, 50)   // slower than this: the finger had stopped
+            val open = when {
+                vy < -still -> true
+                vy > still -> false
+                else -> fullHeight() - box.translationY >= Ui.dp(a, POP)
+            }
+            if (open) settle(0f) else close()
         }
-        fun release(@Suppress("UNUSED_PARAMETER") vy: Float) { if (!popped) close() }
     }
 
     fun pull(): Pull {
