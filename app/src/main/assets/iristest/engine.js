@@ -63,7 +63,7 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
     const v = s.values || {};
     valuesOf.set(s.id, v);
     // iris.home: running on its own page in Iris (its tile on the home screen), not on a site.
-    const info = { script: { ...s.meta }, scriptHandler: 'Iris', version: '0.1', iris: { home: !!home, top: (home && home.top) || 0 } };
+    const info = { script: { ...s.meta }, scriptHandler: 'Iris', version: '0.1', iris: { home: !!home, top: (home && home.top) || 0, bottom: (home && home.bottom) || 0 } };
     const setValue = (key, value) => {
       const old = v[key];
       v[key] = copy(value);

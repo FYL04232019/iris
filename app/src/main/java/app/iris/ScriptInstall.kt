@@ -19,7 +19,7 @@ object ScriptInstall {
 
     /** The address sheet (from 安装脚本 on the home page). [pickFile]: open the file picker. */
     fun open(a: Activity, pickFile: () -> Unit) {
-        val s = Sheet(a, "安装脚本")
+        val s = Sheet(a, "安装应用")
         s.row("从文件选择 .user.js") { pickFile() }
         s.label("或者填脚本的网址")
         val f = s.field("https://…/xxx.user.js", uri = true)

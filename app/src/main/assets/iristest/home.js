@@ -1,5 +1,6 @@
 'use strict';
-// A script's own page in Iris (its tile on the home screen): home.html#<script id>&top=<status bar, CSS px>.
+// A script's own page in Iris (its tile on the home screen):
+// home.html#<script id>&top=<status bar>&bottom=<gesture bar> (CSS px).
 // The script runs in a sandboxed frame (sandbox.html): no extension powers, no access to this page;
 // it reaches the background only through here, and only as itself.
 (() => {
@@ -7,12 +8,13 @@
   const q = new URLSearchParams(location.hash.slice(1).replace(/^([^&=]+)(&|$)/, 'id=$1$2'));
   const id = q.get('id') || '';
   const top = Math.max(0, Number(q.get('top')) || 0);
+  const bottom = Math.max(0, Number(q.get('bottom')) || 0);
   const frame = document.getElementById('f');
   // The frame fills the screen, under the status bar too; the script is told how tall that bar is
   // (GM_info.iris.top) and keeps its own content below it.
   frame.style.top = '0';
   frame.style.height = '100%';
-  frame.src = 'sandbox.html#top=' + top;
+  frame.src = 'sandbox.html#top=' + top + '&bottom=' + bottom;
 
   const bg = browser.runtime.connect({ name: 'iris' });
   // To the frame: what the background sends, except other scripts' value changes.

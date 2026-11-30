@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         col.addView(list, LinearLayout.LayoutParams(-1, -2))
 
         val tools = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER }
-        listOf("安装脚本" to { ScriptInstall.open(this) { pickScript() } }, "新建分组" to { newGroup() }, "导出" to { exportNav() }, "导入" to { importNav() }, "测试" to { test() }).forEach { (l, f) ->
+        listOf("导出" to { exportNav() }, "导入" to { importNav() }, "测试" to { test() }).forEach { (l, f) ->
             tools.addView(Ui.text(c, l, 13f, Ui.ACCENT, bold = true).apply {
                 gravity = Gravity.CENTER
                 setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 12), 0)
@@ -68,6 +68,24 @@ class MainActivity : Activity() {
 
         val scroll = ScrollView(c).apply { isFillViewport = true; addView(col) }
         val outer = FrameLayout(c).apply { setBackgroundColor(Ui.BG); addView(scroll) }
+        // + (bottom right, Material 3's FAB one size down): add a site, install an app, a new group.
+        val fab = Ui.text(c, "+", 26f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = Ui.round(c, Ui.ACCENT, 14)
+            elevation = Ui.dp(c, 3).toFloat()
+            setOnClickListener { addMenu() }
+        }
+        outer.addView(fab, FrameLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48), Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = Ui.dp(c, 16); bottomMargin = Ui.dp(c, 16)
+        })
+        // Above the gesture bar; the list's end clears the button.
+        fab.setOnApplyWindowInsetsListener { v, insets ->
+            val b = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+            (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = Ui.dp(c, 16) + b
+            v.requestLayout()
+            insets
+        }
+        col.setPadding(col.paddingLeft, col.paddingTop, col.paddingRight, Ui.dp(c, 88))
         Ui.fitBars(outer, col, col.paddingTop)
         setContentView(outer)
         Ui.darkBarIcons(this)
@@ -97,7 +115,7 @@ class MainActivity : Activity() {
         Scripts.load(c)
         // The scripts first: each one a tile (tap: its sheet).
         if (Scripts.list.isNotEmpty()) {
-            list.addView(Ui.text(c, "脚本", 13f, Ui.MUTED, bold = true).apply { setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0) },
+            list.addView(Ui.text(c, "应用", 13f, Ui.MUTED, bold = true).apply { setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0) },
                 LinearLayout.LayoutParams(-1, Ui.dp(c, 36)).apply { topMargin = Ui.dp(c, 12) })
             val card = LinearLayout(c).apply {
                 orientation = LinearLayout.VERTICAL
@@ -129,8 +147,10 @@ class MainActivity : Activity() {
                 background = Ui.round(c, Ui.CARD, 16)
                 setPadding(Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8))
             }
-            val tiles = g.sites.map { s -> tile(s.title, s.url, { go(s.url, s.app) }, { siteMenu(g, s) }) } +
-                tile("添加", null, { SiteEdit.open(c, "", "", gi) { render() } }, null)
+            val tiles = g.sites.map { s -> tile(s.title, s.url, { go(s.url, s.app) }, { siteMenu(g, s) }) }
+            if (tiles.isEmpty()) card.addView(Ui.text(c, "还没有站点", 13f, Ui.MUTED).apply {
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
             tiles.chunked(4).forEach { chunk ->
                 val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
                 chunk.forEach { row.addView(it, LinearLayout.LayoutParams(0, Ui.dp(c, 76), 1f)) }
@@ -210,10 +230,12 @@ class MainActivity : Activity() {
     /** A script's own screen: Iris's page for it (the extension's home.html), shown as an app. */
     private fun openHome(sc: Script) {
         val base = IrisApp.instance.testExtension?.metaData?.baseUrl ?: run { toast("还没准备好，稍后再点"); return }
-        // The script's screen runs under the status bar; it is told the bar's height (CSS px).
-        val px = window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
-        val top = Math.round(px / resources.displayMetrics.density)
-        go(base.trimEnd('/') + "/home.html#" + sc.id + "&top=" + top, true)
+        // An app's screen runs under the status bar and the gesture bar; it is told both heights (CSS px).
+        val ins = window.decorView.rootWindowInsets
+        val d = resources.displayMetrics.density
+        val top = Math.round((ins?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0) / d)
+        val bottom = Math.round((ins?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0) / d)
+        go(base.trimEnd('/') + "/home.html#" + sc.id + "&top=" + top + "&bottom=" + bottom, true)
     }
 
     private fun pickScript() {
@@ -250,6 +272,14 @@ class MainActivity : Activity() {
     }
 
     private fun newGroup() = nameGroup(null)
+
+    private fun addMenu() {
+        Sheet(this, null).apply {
+            row("添加站点") { SiteEdit.open(this@MainActivity, "", "", 0) { render() } }
+            row("安装应用") { ScriptInstall.open(this@MainActivity) { pickScript() } }
+            row("新建分组") { newGroup() }
+        }.show()
+    }
 
     private fun nameGroup(g: Group?) {
         val s = Sheet(this, if (g == null) "新建分组" else "重命名分组")
