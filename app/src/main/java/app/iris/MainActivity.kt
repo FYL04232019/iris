@@ -210,8 +210,10 @@ class MainActivity : Activity() {
     /** A script's own screen: Iris's page for it (the extension's home.html), shown as an app. */
     private fun openHome(sc: Script) {
         val base = IrisApp.instance.testExtension?.metaData?.baseUrl ?: run { toast("还没准备好，稍后再点"); return }
-        // top=0: the page starts below the status bar, which Iris colours to match it.
-        go(base.trimEnd('/') + "/home.html#" + sc.id + "&top=0", true)
+        // The script's screen runs under the status bar; it is told the bar's height (CSS px).
+        val px = window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+        val top = Math.round(px / resources.displayMetrics.density)
+        go(base.trimEnd('/') + "/home.html#" + sc.id + "&top=" + top, true)
     }
 
     private fun pickScript() {

@@ -16,7 +16,7 @@ object SiteEdit {
         val start = existing?.let { Nav.groups.indexOf(it.first) } ?: groupAt
         val pick = s.choose(Nav.groups.map { it.name }, start)
         s.label("打开方式")
-        val how = s.choose(listOf("浏览器", "像 App 一样"), if (existing?.second?.app == true) 1 else 0)
+        val how = s.choose(listOf("网页模式", "原生模式"), if (existing?.second?.app == true) 1 else 0)
         s.buttons(
             "取消" to { true },
             "保存" to save@{

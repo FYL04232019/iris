@@ -42,7 +42,8 @@
   }, 5000);
   // Leave no <script> behind: a script may check its page has none (Consora's console does).
   for (const s of [...document.scripts]) s.remove();
-  globalThis.__irisEngine(bg, null, true);
+  const top = Math.max(0, Number(new URLSearchParams(location.hash.slice(1)).get('top')) || 0);
+  globalThis.__irisEngine(bg, null, { top });
   // Tell the page above the colour of this page, for the strip under the status bar.
   const tell = () => {
     const c = getComputedStyle(document.body).backgroundColor;

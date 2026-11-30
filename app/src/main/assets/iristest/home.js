@@ -8,9 +8,11 @@
   const id = q.get('id') || '';
   const top = Math.max(0, Number(q.get('top')) || 0);
   const frame = document.getElementById('f');
-  frame.style.top = top + 'px';
-  frame.style.height = 'calc(100% - ' + top + 'px)';
-  frame.src = 'sandbox.html';
+  // The frame fills the screen, under the status bar too; the script is told how tall that bar is
+  // (GM_info.iris.top) and keeps its own content below it.
+  frame.style.top = '0';
+  frame.style.height = '100%';
+  frame.src = 'sandbox.html#top=' + top;
 
   const bg = browser.runtime.connect({ name: 'iris' });
   // To the frame: what the background sends, except other scripts' value changes.
