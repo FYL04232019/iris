@@ -64,7 +64,8 @@ class MainActivity : Activity() {
         }
         top.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
         col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)))
-        list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+        col.clipChildren = false
         col.addView(list, LinearLayout.LayoutParams(-1, -2))
 
         scroll = ScrollView(c).apply { isFillViewport = true; addView(col) }
@@ -155,7 +156,8 @@ class MainActivity : Activity() {
                 parts.forEachIndexed { i, p -> p.setOnClickListener { filter = sec.tags[i]; render(); scroll.scrollTo(0, 0) } }
                 val head = FrameLayout(c).apply { addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)) }
                 hold(head, Slot(head, section = sec.key), parts) { sectionMenu(sec) }
-                list.addView(head, LinearLayout.LayoutParams(-1, Ui.dp(c, 26)).apply { topMargin = Ui.dp(c, 28); bottomMargin = Ui.dp(c, 6) })
+                head.clipChildren = false
+                list.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 27); bottomMargin = Ui.dp(c, 6) })
             } else if (Scripts.list.isNotEmpty()) list.addView(View(c), LinearLayout.LayoutParams(-1, Ui.dp(c, 12)))
             val views = sec.sites.map { st ->
                 (if (cols == 0) tile(st.title, st.url, { go(st.url, st.app) }, null) else strip(st, cols)).also { v ->
@@ -191,7 +193,8 @@ class MainActivity : Activity() {
         val gap = Ui.dp(c, if (cols == 3) 6 else 8)
         val h = Ui.dp(c, if (cols == 3) 40 else 48)
         strips.chunked(cols).forEachIndexed { i, chunk ->
-            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+            // Not clipped: the strips' shadows fall a little below them.
+            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; clipChildren = false }
             chunk.forEachIndexed { k, v -> row.addView(v, LinearLayout.LayoutParams(0, h, 1f).apply { if (k > 0) leftMargin = gap }) }
             repeat(cols - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = gap }) }
             list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) Ui.dp(c, 6) else gap })
@@ -216,19 +219,34 @@ class MainActivity : Activity() {
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         }
         val face = FrameLayout(c).apply { background = Ui.round(c, 0x38FFFFFF, if (cols == 3) 9 else 10) }
-        val letter = Ui.text(c, (st.title.trim().firstOrNull() ?: Icons.host(st.url).first()).uppercase(), 14f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER }
+        val letter = Ui.text(c, (st.title.trim().firstOrNull() ?: Icons.host(st.url).first()).uppercase(), 14f, Color.WHITE).apply { gravity = Gravity.CENTER; typeface = Tags.heavy() }
         face.addView(letter, FrameLayout.LayoutParams(-1, -1))
         row.addView(face, LinearLayout.LayoutParams(icon, icon))
-        val name = Ui.text(c, st.title, if (cols == 3) 13f else 14f, Color.WHITE, bold = true).apply {
+        val name = Ui.text(c, st.title, if (cols == 3) 13f else 14f, Color.WHITE).apply {
+            typeface = Tags.heavy()
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         row.addView(name, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(c, if (cols == 3) 6 else 10) })
+        // Its colour as a gradient from a lighter, slightly shifted hue to a deeper one, a faint
+        // light over the upper half, a soft shadow under it (as the tags).
         fun paint(color: Int) {
-            row.background = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = h / 2f }
+            val fill = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(shift(color, -6f, 0.08f), shift(color, 10f, -0.09f)),
+            ).apply { cornerRadius = h / 2f }
+            val shine = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x40FFFFFF, 0x00FFFFFF, 0x00FFFFFF),
+            ).apply { cornerRadius = h / 2f }
+            row.background = android.graphics.drawable.LayerDrawable(arrayOf(fill, shine))
             val light = Color.luminance(color) > 0.6f
             name.setTextColor(if (light) Ui.FG else Color.WHITE)
             letter.setTextColor(if (light) Ui.FG else Color.WHITE)
+            val sh = if (light) 0 else 0x40000000
+            name.setShadowLayer(Ui.dp(c, 1).toFloat(), 0f, Ui.dp(c, 1) / 2f, sh)
+        }
+        row.elevation = Ui.dp(c, 3).toFloat()
+        row.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, v.height / 2f)
         }
         paint(tint(Icons.host(st.url)))
         Icons.get(c, st.url) { bmp: Bitmap? ->
@@ -590,6 +608,16 @@ class MainActivity : Activity() {
 
     private fun pickScript() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), SCRIPT)
+    }
+
+    /** [color] with its hue turned by [dh] degrees and its brightness moved by [dv]. */
+    private fun shift(color: Int, dh: Float, dv: Float): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(color, hsv)
+        hsv[0] = (hsv[0] + dh + 360f) % 360f
+        hsv[2] = (hsv[2] + dv).coerceIn(0f, 1f)
+        if (dv > 0) hsv[1] = (hsv[1] - 0.04f).coerceIn(0f, 1f)
+        return Color.HSVToColor(hsv)
     }
 
     private fun tint(host: String): Int {

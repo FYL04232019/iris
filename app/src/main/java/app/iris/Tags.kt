@@ -9,51 +9,90 @@ import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Tags as small light chips, each in its own colour; and the sheets to pick, rename and recolour them. */
+/** Tags as small slanted blocks, each in its own colour; and the sheets to pick, rename and recolour them. */
 object Tags {
-    /** Light background, dark text of the same hue (Material 3's container / on-container pairs). */
+    /** Each colour as a gradient from a lighter hue (top left) to a deeper one (bottom right); white text on it. */
     val PALETTE = listOf(
-        0xFFD6E3FF to 0xFF0D3B7A, 0xFFCDEFD6 to 0xFF145A2E, 0xFFFFDCC2 to 0xFF7A3A00, 0xFFE9DDFF to 0xFF4A2C8A,
-        0xFFFFDAD6 to 0xFF8C1D18, 0xFFC9F0EE to 0xFF0E5752, 0xFFFFF0B3 to 0xFF6B5200, 0xFFFFD8EC to 0xFF7D1F55,
-        0xFFDDE1FF to 0xFF2A3478, 0xFFE3F1C0 to 0xFF3F5410, 0xFFF0DFD2 to 0xFF5D4030, 0xFFDCE4EC to 0xFF33475B,
-    ).map { (bg, fg) -> bg.toInt() to fg.toInt() }
+        0xFF4F8DF7 to 0xFF2A4FD0, 0xFF2FC48B to 0xFF0E8A6A, 0xFFFFB13B to 0xFFF0581F, 0xFFB57BFF to 0xFF6A3FE0,
+        0xFFFF6B6B to 0xFFD62F4B, 0xFF2CC6D4 to 0xFF137F9E, 0xFFFFC93B to 0xFFE58A00, 0xFFFF7EB6 to 0xFFD93A85,
+        0xFF7C8CFF to 0xFF3F48C8, 0xFF9BD44A to 0xFF4E9A1E, 0xFFC99063 to 0xFF8A5532, 0xFF8AA0B8 to 0xFF4D6378,
+    ).map { (a, b) -> a.toInt() to b.toInt() }
 
     fun colorsOf(tag: String) = PALETTE[(Nav.colors[tag] ?: 0).coerceIn(0, PALETTE.size - 1)]
 
-    /** One tag (24dp high). [off]: shown greyed (not picked). */
+    /** Extra bold where the phone has it (Android 9+), bold before. */
+    fun heavy(): android.graphics.Typeface =
+        if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 800, false)
+        else android.graphics.Typeface.DEFAULT_BOLD
+
+    /**
+     * A tag's shape: a block with both sides slanting (/), every corner rounded; filled with a
+     * gradient, a faint light over its upper half. Also its outline, for the shadow under it.
+     */
+    class Badge(private val c1: Int, private val c2: Int, private val slant: Float, private val radius: Float, private val shine: Boolean = true) :
+        android.graphics.drawable.Drawable() {
+        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val light = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val path = android.graphics.Path()
+
+        override fun onBoundsChange(b: android.graphics.Rect) {
+            val w = b.width().toFloat(); val h = b.height().toFloat()
+            val x = b.left.toFloat(); val y = b.top.toFloat()
+            path.reset()
+            Shapes.rounded(path, listOf(x + slant to y, x + w to y, x + w - slant to y + h, x to y + h), radius)
+            fill.shader = android.graphics.LinearGradient(x, y, x + w, y + h, c1, c2, android.graphics.Shader.TileMode.CLAMP)
+            light.shader = android.graphics.LinearGradient(0f, y, 0f, y + h * 0.55f, 0x47FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP)
+        }
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            canvas.drawPath(path, fill)
+            if (shine) canvas.drawPath(path, light)
+        }
+
+        override fun getOutline(outline: android.graphics.Outline) {
+            if (android.os.Build.VERSION.SDK_INT >= 30) outline.setPath(path)
+            else @Suppress("DEPRECATION") outline.setConvexPath(path)
+        }
+
+        override fun setAlpha(alpha: Int) { fill.alpha = alpha }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) { fill.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /** One tag (30dp high). [off]: shown grey (not picked). */
     fun chip(c: Context, tag: String, off: Boolean = false, palette: Int? = null): TextView {
-        val (bg, fg) = palette?.let { PALETTE[it] } ?: colorsOf(tag)
-        return Ui.text(c, tag, 12f, if (off) Ui.MUTED else fg, bold = !off).apply {
+        val (c1, c2) = palette?.let { PALETTE[it] } ?: colorsOf(tag)
+        val slant = Ui.dp(c, 7).toFloat()
+        return Ui.text(c, tag, 14f, if (off) Ui.MUTED else android.graphics.Color.WHITE).apply {
+            typeface = heavy()
             gravity = Gravity.CENTER
             maxLines = 1
-            setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0)
-            background = Ui.round(c, if (off) Ui.FIELD else bg, 12)
-            minHeight = Ui.dp(c, 24)
-            minimumHeight = Ui.dp(c, 24)
+            includeFontPadding = false
+            setPadding(Ui.dp(c, 12) + slant.toInt() / 2, 0, Ui.dp(c, 12) + slant.toInt() / 2, 0)
+            height = Ui.dp(c, 30)
+            background = if (off) Badge(0xFFE3E8EE.toInt(), 0xFFD5DCE4.toInt(), slant, Ui.dp(c, 9).toFloat(), shine = false)
+            else Badge(c1, c2, slant, Ui.dp(c, 9).toFloat())
+            if (!off) {
+                setShadowLayer(Ui.dp(c, 1).toFloat(), 0f, Ui.dp(c, 1).toFloat() / 2, 0x40000000)
+                elevation = Ui.dp(c, 2).toFloat()
+                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            }
         }
     }
 
     /**
-     * Several tags as one capsule: each tag a segment in its own colour, joined, rounded only at the
-     * two ends. Returns the capsule and its segments (each can take its own tap).
+     * Several tags in a row (wrapping when long), each its own block. Returns the row and the
+     * blocks (each can take its own tap).
      */
     fun pill(c: Context, tags: List<String>): Pair<View, List<TextView>> {
-        val r = Ui.dp(c, 13).toFloat()
-        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-        val parts = tags.mapIndexed { i, t ->
-            val (bg, fg) = colorsOf(t)
-            Ui.text(c, t, 12f, fg, bold = true).apply {
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding(Ui.dp(c, if (i == 0) 12 else 9), 0, Ui.dp(c, if (i == tags.size - 1) 12 else 9), 0)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(bg)
-                    val l = if (i == 0) r else 0f
-                    val e = if (i == tags.size - 1) r else 0f
-                    cornerRadii = floatArrayOf(l, l, e, e, e, e, l, l)
-                }
-            }.also { row.addView(it, LinearLayout.LayoutParams(-2, Ui.dp(c, 26))) }
+        val row = Flow(c, Ui.dp(c, 5)).apply {
+            // Room for the shadows.
+            setPadding(Ui.dp(c, 1), Ui.dp(c, 1), Ui.dp(c, 2), Ui.dp(c, 3))
+            clipToPadding = false
+            clipChildren = false
         }
+        val parts = tags.map { t -> chip(c, t).also { row.addView(it) } }
         return row to parts
     }
 
