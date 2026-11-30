@@ -9,6 +9,16 @@
   if (window.top === window) {
 
   let top = 0;
+  // The status bar's height in the page's own CSS pixels: on a page shown zoomed out (made for
+  // computers) these are smaller than the screen's, so the room left must be larger. The zoom the
+  // page opened at, not a zoom the user pinches to (that would shift the page as they zoom).
+  let fit = 1;
+  const room = () => top / fit;
+  const measure = () => {
+    const k = window.visualViewport && visualViewport.scale > 0 ? visualViewport.scale : 1;
+    if (Math.abs(k - fit) > 0.02) { fit = k; return true; }
+    return false;
+  };
   let style = null;
   const moved = new Map(); // element → its own inline top (value, priority)
 
@@ -66,7 +76,7 @@
       style = document.createElement('style');
       style.id = 'iris-app-mode';
     }
-    style.textContent = 'html{padding-top:' + top + 'px!important;scroll-padding-top:' + top + 'px!important}';
+    style.textContent = 'html{padding-top:' + room() + 'px!important;scroll-padding-top:' + room() + 'px!important}';
     if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
   };
 
@@ -80,7 +90,7 @@
   // Bars pinned to the top (fixed, or sticky once stuck): whatever sits in the status bar's strip.
   const fix = () => {
     if (!top || !document.body) return;
-    const y = Math.max(1, top / 2);
+    const y = Math.max(1, room() / 2);
     for (const fx of [0.08, 0.5, 0.92]) {
       for (let el of document.elementsFromPoint(innerWidth * fx, y)) {
         if (el === veil) continue;
@@ -89,7 +99,7 @@
           const cs = getComputedStyle(el);
           if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
           moved.set(el, [el.style.getPropertyValue('top'), el.style.getPropertyPriority('top')]);
-          el.style.setProperty('top', ((parseFloat(cs.top) || 0) + top) + 'px', 'important');
+          el.style.setProperty('top', ((parseFloat(cs.top) || 0) + room()) + 'px', 'important');
         }
       }
     }
@@ -173,8 +183,11 @@
   };
 
   // <head> may not exist yet at the very start: put the style back once it does.
-  document.addEventListener('DOMContentLoaded', () => { css(); fix(); }, { once: true });
-  addEventListener('load', () => { fix(); frost(); }, { once: true });
+  // The zoom is known once the page is laid out, and again after a turn of the phone.
+  const refit = () => { if (measure()) { restore(); css(); fix(); } };
+  document.addEventListener('DOMContentLoaded', () => { refit(); css(); fix(); }, { once: true });
+  addEventListener('load', () => { refit(); fix(); frost(); }, { once: true });
+  addEventListener('orientationchange', () => setTimeout(refit, 300));
   addEventListener('scroll', later, { passive: true });
   addEventListener('resize', later);
 
