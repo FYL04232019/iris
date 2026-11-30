@@ -51,20 +51,17 @@ class MainActivity : Activity() {
                 true
             }
         }
-        col.addView(search, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)))
+        // The search box, and ⋯ beside it for what is seldom used (export, import, the engine checks).
+        val top = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(search, LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1f))
+        top.addView(Ui.text(c, "⋯", 18f, Ui.FG, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.round(c, Ui.CARD, 22)
+            setOnClickListener { moreMenu() }
+        }, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
+        col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)))
         list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         col.addView(list, LinearLayout.LayoutParams(-1, -2))
-
-        val tools = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER }
-        listOf("导出" to { exportNav() }, "导入" to { importNav() }, "测试" to { test() }).forEach { (l, f) ->
-            tools.addView(Ui.text(c, l, 13f, Ui.ACCENT, bold = true).apply {
-                gravity = Gravity.CENTER
-                setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 12), 0)
-                background = Ui.ripple(c)
-                setOnClickListener { f() }
-            }, LinearLayout.LayoutParams(-2, Ui.dp(c, 36)))
-        }
-        col.addView(tools, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 24) })
 
         val scroll = ScrollView(c).apply { isFillViewport = true; addView(col) }
         val outer = FrameLayout(c).apply { setBackgroundColor(Ui.BG); addView(scroll) }
@@ -113,52 +110,46 @@ class MainActivity : Activity() {
         val c = this
         list.removeAllViews()
         Scripts.load(c)
-        // The scripts first: each one a tile (tap: its sheet).
+        // The apps first, right under the search box, with no heading (as a phone's top row).
         if (Scripts.list.isNotEmpty()) {
-            list.addView(Ui.text(c, "应用", 13f, Ui.MUTED, bold = true).apply { setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0) },
-                LinearLayout.LayoutParams(-1, Ui.dp(c, 36)).apply { topMargin = Ui.dp(c, 12) })
-            val card = LinearLayout(c).apply {
-                orientation = LinearLayout.VERTICAL
-                background = Ui.round(c, Ui.CARD, 16)
-                setPadding(Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8))
-            }
-            Scripts.list.map { sc ->
+            grid(Scripts.list.map { sc ->
                 scriptTile(sc).apply {
-                    // A script with a screen of its own opens it; long press (or any other script): its sheet.
+                    // An app with a screen of its own opens it; long press (or any other): its sheet.
                     setOnClickListener { if (sc.meta.home && sc.enabled) openHome(sc) else ScriptInstall.manage(c, sc) { render() } }
                     setOnLongClickListener { ScriptInstall.manage(c, sc) { render() }; true }
                 }
-            }.chunked(4).forEach { chunk ->
-                val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-                chunk.forEach { row.addView(it, LinearLayout.LayoutParams(0, Ui.dp(c, 76), 1f)) }
-                repeat(4 - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f)) }
-                card.addView(row)
-            }
-            list.addView(card, LinearLayout.LayoutParams(-1, -2))
+            }, Ui.dp(c, 16))
         }
-        Nav.groups.forEachIndexed { gi, g ->
+        // Then the groups: a small heading (long press: the group's sheet), its sites under it on the
+        // page itself (no card); an empty group keeps its heading, so it can still be found.
+        Nav.groups.forEach { g ->
             list.addView(Ui.text(c, g.name, 13f, Ui.MUTED, bold = true).apply {
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0)
                 setOnLongClickListener { groupMenu(g); true }
                 setOnClickListener { }
-            }, LinearLayout.LayoutParams(-1, Ui.dp(c, 36)).apply { topMargin = Ui.dp(c, 12) })
-            val card = LinearLayout(c).apply {
-                orientation = LinearLayout.VERTICAL
-                background = Ui.round(c, Ui.CARD, 16)
-                setPadding(Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4), Ui.dp(c, 8))
-            }
-            val tiles = g.sites.map { s -> tile(s.title, s.url, { go(s.url, s.app) }, { siteMenu(g, s) }) }
-            if (tiles.isEmpty()) card.addView(Ui.text(c, "还没有站点", 13f, Ui.MUTED).apply {
-                gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
-            tiles.chunked(4).forEach { chunk ->
-                val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-                chunk.forEach { row.addView(it, LinearLayout.LayoutParams(0, Ui.dp(c, 76), 1f)) }
-                repeat(4 - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f)) }
-                card.addView(row)
-            }
-            list.addView(card, LinearLayout.LayoutParams(-1, -2))
+            }, LinearLayout.LayoutParams(-1, Ui.dp(c, 32)).apply { topMargin = Ui.dp(c, 16) })
+            grid(g.sites.map { s -> tile(s.title, s.url, { go(s.url, s.app) }, { siteMenu(g, s) }) }, 0)
         }
+    }
+
+    /** Tiles four to a row. */
+    private fun grid(tiles: List<View>, top: Int) {
+        val c = this
+        tiles.chunked(4).forEachIndexed { i, chunk ->
+            val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+            chunk.forEach { row.addView(it, LinearLayout.LayoutParams(0, Ui.dp(c, 76), 1f)) }
+            repeat(4 - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f)) }
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { if (i == 0) topMargin = top })
+        }
+    }
+
+    private fun moreMenu() {
+        Sheet(this, null).apply {
+            row("导出导航") { exportNav() }
+            row("导入导航") { importNav() }
+            row("测试") { test() }
+        }.show()
     }
 
     /** One site: its icon (or a letter, or + to add) and its name under it. */
@@ -188,7 +179,7 @@ class MainActivity : Activity() {
                         setImageBitmap(bmp)
                         scaleType = ImageView.ScaleType.FIT_CENTER
                         clipToOutline = true
-                        background = Ui.round(c, Ui.FIELD, 12)
+                        background = Ui.round(c, Ui.CARD, 12)
                         outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                         val p = if (bmp.width >= 96) 0 else Ui.dp(c, 6)
                         setPadding(p, p, p, p)
