@@ -278,7 +278,7 @@ class Sheet(val a: Activity, title: String?) {
 
     companion object {
         /** How far (dp) a finger pulls the page menu up before it springs open. */
-        const val POP = 56
+        const val POP = 88
 
         /** A question with two answers: 取消 / [verb]. */
         fun ask(a: Activity, title: String, text: String?, verb: String, go: () -> Unit) {
