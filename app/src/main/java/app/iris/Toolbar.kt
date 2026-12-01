@@ -224,12 +224,12 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         var up = false
     }
 
-    /** On the toolbar, or within the strip just above it (32dp, as high as the one it comes up from). */
+    /** On the toolbar, or within the strip just above it (64dp: twice the strip it comes up from). */
     fun near(e: MotionEvent): Boolean {
         if (!shown) return false
         val r = android.graphics.Rect()
         if (!pill.getGlobalVisibleRect(r)) return false
-        r.top -= Ui.dp(a, 32)
+        r.top -= Ui.dp(a, 64)
         return r.contains(e.rawX.toInt(), e.rawY.toInt())
     }
 
