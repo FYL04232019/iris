@@ -32,8 +32,37 @@ object Tabs {
         return session
     }
 
+    /**
+     * A tab the page itself opens (a link with target=_blank, window.open): handed to GeckoView
+     * unopened (it opens it, keeping the page that opened it as its opener, as a login window
+     * needs), on top, in the same mode as the page that opened it, shown once open.
+     */
+    fun adopt(asApp: Boolean): GeckoSession {
+        val session = GeckoSession()
+        app[session] = asApp
+        IrisApp.instance.testExtension?.let { watchClose(session, it) }
+        list += session
+        showWhenOpen(session)
+        return session
+    }
+
+    /** Brings a tab to the screen (it goes on top). */
+    fun select(session: GeckoSession) {
+        if (!list.remove(session)) return
+        list += session
+        onChange?.invoke()
+    }
+
+    private fun showWhenOpen(session: GeckoSession) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        fun whenOpen(tries: Int) {
+            if (session.isOpen || tries == 0) onChange?.invoke() else main.postDelayed({ whenOpen(tries - 1) }, 50)
+        }
+        main.post { whenOpen(100) }
+    }
+
     fun close(session: GeckoSession) {
-        list.remove(session)
+        if (!list.remove(session)) return
         session.close()
         onChange?.invoke()
     }
@@ -53,11 +82,7 @@ object Tabs {
                 watchClose(session, ext)
                 list += session
                 // Shown once GeckoView has opened it: GeckoView.setSession would open it first.
-                val main = android.os.Handler(android.os.Looper.getMainLooper())
-                fun whenOpen(tries: Int) {
-                    if (session.isOpen || tries == 0) onChange?.invoke() else main.postDelayed({ whenOpen(tries - 1) }, 50)
-                }
-                main.post { whenOpen(100) }
+                showWhenOpen(session)
                 return GeckoResult.fromValue(session)
             }
         })

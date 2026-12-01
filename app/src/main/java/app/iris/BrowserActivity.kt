@@ -63,6 +63,7 @@ class BrowserActivity : Activity() {
         count = Ui.text(c, "1", 12f, Ui.FG, bold = true).apply {
             gravity = android.view.Gravity.CENTER
             background = Ui.round(c, Ui.CARD, 18)
+            setOnClickListener { tabsSheet() }
         }
         bar.addView(count, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
         // ✕: closes the tab on screen (the one under it comes back; the last one closed, back home).
@@ -372,8 +373,22 @@ class BrowserActivity : Activity() {
             if (app) row("切到网页模式") { Tabs.setApp(t, false); applyMode(t) }
             else row("切到原生模式") { Tabs.setApp(t, true); applyMode(t) }
             row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, app) }
+            if (Tabs.list.size > 1) row("标签（${Tabs.list.size}）") { tabsSheet() }
+            row("下载记录") { Downloads.sheet(this@BrowserActivity) }
             row("关闭标签", danger = true) { Tabs.close(t) }
         }
+    }
+
+    /** The open tabs, newest first (✓ the one on screen); tap one to bring it up. */
+    private fun tabsSheet() {
+        val s = Sheet(this, "标签（${Tabs.list.size}）")
+        Tabs.list.reversed().forEach { t ->
+            val u = urls[t].orEmpty()
+            val name = titles[t]?.takeIf { it.isNotBlank() } ?: u.ifBlank { "新标签" }
+            val mark = if (t === Tabs.current) "✓ " else "　 "
+            s.row(mark + name) { Tabs.select(t) }.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        }
+        s.show()
     }
 
     /** Menu commands (GM_registerMenuCommand) the scripts on each tab's page registered: id → name. */
@@ -435,6 +450,10 @@ class BrowserActivity : Activity() {
             }
 
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { backable[session] = canGoBack }
+
+            // A link with target=_blank, window.open: a new tab on top, in this tab's mode.
+            override fun onNewSession(session: GeckoSession, uri: String): org.mozilla.geckoview.GeckoResult<GeckoSession> =
+                org.mozilla.geckoview.GeckoResult.fromValue(Tabs.adopt(Tabs.isApp(session)))
         }
         t.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStop(session: GeckoSession, success: Boolean) { if (session === shown) { tintSoon(300); main.postDelayed({ tintSoon(0) }, 2000) } }
@@ -446,6 +465,12 @@ class BrowserActivity : Activity() {
         t.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) { if (title != null) titles[session] = title }
             override fun onFirstContentfulPaint(session: GeckoSession) { if (session === shown) tintSoon(0) }
+            // window.close() (a login window done): the tab goes, the one that opened it comes back.
+            override fun onCloseRequest(session: GeckoSession) { runOnUiThread { Tabs.close(session) } }
+            // What the page hands over as a file: to the phone's 下载 folder.
+            override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
+                runOnUiThread { Downloads.save(this@BrowserActivity, response) }
+            }
         }
         t.promptDelegate = Prompts(this)
         listen(t)
