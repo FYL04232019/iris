@@ -90,7 +90,7 @@ class TabGrid(private val a: Activity, private val pick: (GeckoSession) -> Unit,
     private val grid = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val head = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val scroll = ScrollView(a)
-    private val fab = Glyph.button(a, Glyph.Kind.PLUS, Color.WHITE, 24).apply {
+    private val fab = Ico.view(a, R.drawable.ic_add, Color.WHITE, 24).apply {
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Ui.ACCENT) }
         elevation = Ui.dp(a, 4).toFloat()
         setOnClickListener { close(); add() }
@@ -218,7 +218,7 @@ class TabGrid(private val a: Activity, private val pick: (GeckoSession) -> Unit,
         top.addView(Ui.text(c, name, 12f, Ui.FG).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(Glyph.button(c, Glyph.Kind.CLOSE, Ui.MUTED, 16).apply {
+        top.addView(Ico.view(c, R.drawable.ic_close, Ui.MUTED, 18).apply {
             background = Ui.ripple(c)
             setOnClickListener { closeTab(s) }
         }, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)))

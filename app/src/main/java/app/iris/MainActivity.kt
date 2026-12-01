@@ -38,7 +38,7 @@ class MainActivity : Activity() {
     private lateinit var backdrop: ImageView
     /** How many tabs are open (left of ⋯, while there are any); tap: the tab list. */
     private lateinit var tabsBtn: View
-    private val tabsGlyph = Glyph(Glyph.Kind.TABS, Ui.FG)
+    private val tabsGlyph = Glyph(Ui.FG)
     private lateinit var toolbar: BottomBar
     private lateinit var edge: BottomEdge
     private lateinit var slide: PageSlide
@@ -71,11 +71,11 @@ class MainActivity : Activity() {
         // The search box, and ⋯ beside it for what is seldom used (export, import, the engine checks).
         val top = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
         top.addView(search, LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1f))
-        more = Glyph.button(c, Glyph.Kind.MORE, Ui.FG).apply {
+        more = Ico.view(c, R.drawable.ic_more, Ui.FG).apply {
             background = Ui.round(c, Ui.CARD, 22)
             setOnClickListener { moreMenu() }
         }
-        eye = Glyph.button(c, Glyph.Kind.EYE, Color.WHITE).apply {
+        eye = Ico.view(c, R.drawable.ic_eye, Color.WHITE).apply {
             background = Ui.round(c, Ui.ACCENT, 22)
             contentDescription = "关闭隐私遮挡"
             setOnClickListener { Look.setVeil(c, Look.VEIL_OFF); render() }
@@ -101,7 +101,7 @@ class MainActivity : Activity() {
         backdrop = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
         outer = FrameLayout(c).apply { setBackgroundColor(Ui.BG); addView(backdrop, FrameLayout.LayoutParams(-1, -1)); addView(scroll) }
         // + (bottom right, Material 3's FAB one size down): add a site, install an app, a new group.
-        fab = Glyph.button(c, Glyph.Kind.PLUS, Color.WHITE, 24).apply {
+        fab = Ico.view(c, R.drawable.ic_add, Color.WHITE, 24).apply {
             background = Ui.round(c, Ui.ACCENT, 14)
             elevation = Ui.dp(c, 3).toFloat()
             setOnClickListener { addMenu() }
@@ -688,13 +688,16 @@ class MainActivity : Activity() {
         Sheet(this, null).apply {
             // 隐私遮挡 first: picked, the sheet goes at once (ready for the screenshot).
             label("隐私遮挡（截图前打开）")
-            choose(listOf("关", "全部遮挡", "只遮标记的"), Look.veil(c)) { i -> Look.setVeil(c, i); close(); render() }
-            row("历史") { History.sheet(this@MainActivity) { u -> go(u, Nav.find(u)?.app == true) } }
-            row("外观") { lookSheet() }
-            row("标签管理") { Tags.manage(this@MainActivity) { render() } }
-            row("导出导航") { exportNav() }
-            row("导入导航") { importNav() }
-            note("Iris " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
+            choose(listOf("关", "全部", "标记的"), Look.veil(c), fill = true) { i -> Look.setVeil(c, i); close(); render() }
+            fun ic(res: Int) = c.getDrawable(res)
+            tiles(listOf(
+                Sheet.Tile("历史", ic(R.drawable.ic_history)) { History.sheet(c) { u -> go(u, Nav.find(u)?.app == true) } },
+                Sheet.Tile("外观", ic(R.drawable.ic_palette)) { lookSheet() },
+                Sheet.Tile("标签", ic(R.drawable.ic_label)) { Tags.manage(c) { render() } },
+                Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
+                Sheet.Tile("导入", ic(R.drawable.ic_import)) { importNav() },
+            ))
+            foot("Iris " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
         }.show()
     }
 
@@ -710,7 +713,7 @@ class MainActivity : Activity() {
         val size = Ui.dp(c, 40)
         val face = FrameLayout(c)
         if (url == null) {
-            face.addView(Glyph.button(c, Glyph.Kind.PLUS, Ui.ACCENT, 22).apply { background = Ui.round(c, Ui.FIELD, 12) }, FrameLayout.LayoutParams(-1, -1))
+            face.addView(Ico.view(c, R.drawable.ic_add, Ui.ACCENT, 24).apply { background = Ui.round(c, Ui.FIELD, 12) }, FrameLayout.LayoutParams(-1, -1))
         } else {
             val letter = Ui.text(c, (name.trim().firstOrNull() ?: Icons.host(url).first()).uppercase(), 17f, Color.WHITE, bold = true).apply {
                 gravity = Gravity.CENTER

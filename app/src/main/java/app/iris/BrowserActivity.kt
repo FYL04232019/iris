@@ -61,7 +61,7 @@ class BrowserActivity : Activity() {
         }
         bar.addView(address, LinearLayout.LayoutParams(0, Ui.dp(c, 36), 1f))
         // ☆: adds this page to the home page (★ when it is there already: change or remove it).
-        star = Glyph.button(c, Glyph.Kind.STAR, Ui.FG).apply {
+        star = Ico.view(c, R.drawable.ic_star, Ui.FG).apply {
             background = Ui.round(c, Ui.CARD, 18)
             setOnClickListener { addToHome() }
         }
@@ -352,7 +352,7 @@ class BrowserActivity : Activity() {
                             val items = m.optJSONArray("items") ?: org.json.JSONArray()
                             menus[t] = (0 until items.length()).map { i ->
                                 val o = items.getJSONObject(i)
-                                o.optString("id") to o.optString("name")
+                                Command(o.optString("id"), o.optString("name"), o.optString("script"))
                             }
                         }
                     }
@@ -371,28 +371,41 @@ class BrowserActivity : Activity() {
         val t = Tabs.current ?: return null
         val u = urls[t] ?: ""
         val app = Tabs.isApp(t)
-        return Sheet(this, titles[t]?.takeIf { it.isNotBlank() } ?: u).apply {
-            note(u)
-            menus[t].orEmpty().forEach { (id, name) ->
-                row(name) { runCatching { ports[t]?.postMessage(org.json.JSONObject().put("kind", "menu-run").put("id", id)) } }
+        val c = this
+        val host = if (u.startsWith("http")) Icons.host(u) else u
+        return Sheet(this, null).apply {
+            head(if (u.startsWith("http")) Icons.peek(c, u) else null, titles[t]?.takeIf { it.isNotBlank() } ?: host, if (titles[t].isNullOrBlank()) "" else host)
+            fun ic(res: Int) = c.getDrawable(res)
+            val items = mutableListOf<Sheet.Tile>()
+            // What the page's scripts registered, each with its script's own icon.
+            menus[t].orEmpty().forEach { m ->
+                val sc = Scripts.list.firstOrNull { it.id == m.script }
+                items += Sheet.Tile(m.name, if (sc?.meta?.icon == null) ic(R.drawable.ic_script) else null,
+                    load = sc?.takeIf { it.meta.icon != null }?.let { s -> { img: android.widget.ImageView -> AppIcons.get(c, s, Ui.dp(c, 22)) { b -> img.setImageBitmap(b) } } }) {
+                    runCatching { ports[t]?.postMessage(org.json.JSONObject().put("kind", "menu-run").put("id", m.id)) }
+                }
             }
-            row("刷新") { t.reload() }
-            row("复制网址") {
+            items += Sheet.Tile("刷新", ic(R.drawable.ic_refresh)) { t.reload() }
+            items += Sheet.Tile("复制", ic(R.drawable.ic_copy)) {
                 getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(android.content.ClipData.newPlainText("网址", u))
-                android.widget.Toast.makeText(this@BrowserActivity, "已复制", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(c, "已复制", android.widget.Toast.LENGTH_SHORT).show()
             }
-            if (app) row("网页模式") { Tabs.setApp(t, false); applyMode(t) }
-            else row("原生模式") { Tabs.setApp(t, true); applyMode(t) }
-            row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, app) }
-            row("历史") { History.sheet(this@BrowserActivity) { u -> Tabs.open(u, Nav.find(u)?.app == true) } }
-            row("下载记录") { Downloads.sheet(this@BrowserActivity) }
-            row("关闭标签", danger = true) { Tabs.close(t) }
+            items += if (app) Sheet.Tile("网页", ic(R.drawable.ic_web)) { Tabs.setApp(t, false); applyMode(t) }
+            else Sheet.Tile("原生", ic(R.drawable.ic_app)) { Tabs.setApp(t, true); applyMode(t) }
+            items += Sheet.Tile("桌面", ic(R.drawable.ic_home_screen)) { Shortcuts.pin(c, titles[t] ?: Icons.host(u), u, app) }
+            items += Sheet.Tile("历史", ic(R.drawable.ic_history)) { History.sheet(c) { u -> Tabs.open(u, Nav.find(u)?.app == true) } }
+            items += Sheet.Tile("下载", ic(R.drawable.ic_download)) { Downloads.sheet(c) }
+            items += Sheet.Tile("关闭", ic(R.drawable.ic_close), danger = true) { Tabs.close(t) }
+            tiles(items)
         }
     }
 
-    /** Menu commands (GM_registerMenuCommand) the scripts on each tab's page registered: id → name. */
-    private val menus = java.util.WeakHashMap<GeckoSession, List<Pair<String, String>>>()
+    /** A menu command (GM_registerMenuCommand) a script on the page registered. */
+    private class Command(val id: String, val name: String, val script: String)
+
+    /** Each tab's page's menu commands. */
+    private val menus = java.util.WeakHashMap<GeckoSession, List<Command>>()
 
     // (Not inside a TextView's apply: TextView has its own `urls`.)
     private fun addToHome() {
@@ -405,7 +418,7 @@ class BrowserActivity : Activity() {
     private fun paintStar() {
         val u = Tabs.current?.let { urls[it] }
         val on = Nav.find(u) != null
-        star.foreground = Centered(Glyph(if (on) Glyph.Kind.STAR_ON else Glyph.Kind.STAR, if (on) Ui.ACCENT else Ui.FG), Ui.dp(this, 20))
+        star.foreground = Centered(Ico.of(this, if (on) R.drawable.ic_star_on else R.drawable.ic_star, if (on) Ui.ACCENT else Ui.FG), Ui.dp(this, 22))
     }
 
     // A page's file upload: Android's own picker; [done] gets what was picked (nothing: cancelled).

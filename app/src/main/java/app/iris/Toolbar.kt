@@ -17,71 +17,46 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 
-/** Line icons on a 24 grid (Material's outlined style, 2 wide). */
-class Glyph(private val kind: Kind, color: Int) : Drawable() {
-    enum class Kind { BACK, FORWARD, PLUS, MENU, TABS, STAR, STAR_ON, MORE, CLOSE, EYE }
+/**
+ * Icons: Google's Material Icons (Outlined), as vector drawables in res/drawable (ic_*.xml, Apache
+ * License 2.0), tinted where they are used and drawn square in the middle of their button.
+ */
+object Ico {
+    fun of(c: android.content.Context, res: Int, color: Int): Drawable =
+        c.getDrawable(res)!!.mutate().apply { setTint(color) }
 
-    companion object {
-        /** A button showing one icon, drawn [sizeDp] square in its middle (centred by geometry, not by a font). */
-        fun button(c: android.content.Context, kind: Kind, color: Int, sizeDp: Int = 20): View = View(c).apply {
-            foreground = Centered(Glyph(kind, color), Ui.dp(c, sizeDp))
-        }
+    /** A button showing one icon, [sizeDp] square in its middle (centred by geometry, not by a font). */
+    fun view(c: android.content.Context, res: Int, color: Int, sizeDp: Int = 22): View = View(c).apply {
+        foreground = Centered(of(c, res, color), Ui.dp(c, sizeDp))
     }
+}
 
-    /** For [Kind.TABS]: the number in the square. */
+/**
+ * The tab count: a rounded square with the number in it (Material has no such icon; drawn with its
+ * outlined icons' line, 2 on a 24 grid, and their 3 corner).
+ */
+class Glyph(color: Int) : Drawable() {
+    /** The number in the square. */
     var count = 0
         set(v) { field = v; invalidateSelf() }
 
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-    }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
 
     override fun draw(c: Canvas) {
         val b = bounds
         val k = minOf(b.width(), b.height()) / 24f
         val x0 = b.exactCenterX() - 12 * k
         val y0 = b.exactCenterY() - 12 * k
-        fun X(v: Float) = x0 + v * k
-        fun Y(v: Float) = y0 + v * k
-        line.strokeWidth = 2 * k * 0.9f
-        val p = Path()
-        when (kind) {
-            Kind.BACK -> { p.moveTo(X(19f), Y(12f)); p.lineTo(X(5f), Y(12f)); p.moveTo(X(11f), Y(6f)); p.lineTo(X(5f), Y(12f)); p.lineTo(X(11f), Y(18f)) }
-            Kind.FORWARD -> { p.moveTo(X(5f), Y(12f)); p.lineTo(X(19f), Y(12f)); p.moveTo(X(13f), Y(6f)); p.lineTo(X(19f), Y(12f)); p.lineTo(X(13f), Y(18f)) }
-            Kind.PLUS -> { p.moveTo(X(12f), Y(5f)); p.lineTo(X(12f), Y(19f)); p.moveTo(X(5f), Y(12f)); p.lineTo(X(19f), Y(12f)) }
-            Kind.MENU -> { for (y in listOf(7f, 12f, 17f)) { p.moveTo(X(4.5f), Y(y)); p.lineTo(X(19.5f), Y(y)) } }
-            Kind.CLOSE -> { p.moveTo(X(6.5f), Y(6.5f)); p.lineTo(X(17.5f), Y(17.5f)); p.moveTo(X(17.5f), Y(6.5f)); p.lineTo(X(6.5f), Y(17.5f)) }
-            Kind.MORE -> { for (x in listOf(5.5f, 12f, 18.5f)) c.drawCircle(X(x), Y(12f), 1.6f * k, solid); return }
-            Kind.STAR, Kind.STAR_ON -> {
-                // Five points round the middle of the 24 grid (its outer radius 9.5, inner 4).
-                for (i in 0 until 10) {
-                    val r = if (i % 2 == 0) 9.5f else 4f
-                    val t = Math.toRadians(-90.0 + i * 36.0)
-                    val x = X(12f + r * Math.cos(t).toFloat()); val y = Y(12.6f + r * Math.sin(t).toFloat())
-                    if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
-                }
-                p.close()
-                if (kind == Kind.STAR_ON) { c.drawPath(p, solid) }
-            }
-            Kind.EYE -> {
-                p.moveTo(X(2.5f), Y(12f)); p.quadTo(X(12f), Y(3f), X(21.5f), Y(12f)); p.quadTo(X(12f), Y(21f), X(2.5f), Y(12f)); p.close()
-                c.drawCircle(X(12f), Y(12f), 3f * k, line)
-            }
-            Kind.TABS -> {
-                c.drawRoundRect(RectF(X(4f), Y(4f), X(20f), Y(20f)), 3 * k, 3 * k, line)
-                val n = if (count > 99) "99+" else count.toString()
-                text.textSize = when (n.length) { 1 -> 10f; 2 -> 8.5f; else -> 6.5f } * k
-                c.drawText(n, X(12f), Y(12f) - (text.descent() + text.ascent()) / 2, text)
-                return
-            }
-        }
-        c.drawPath(p, line)
+        line.strokeWidth = 2 * k
+        c.drawRoundRect(RectF(x0 + 4 * k, y0 + 4 * k, x0 + 20 * k, y0 + 20 * k), 3 * k, 3 * k, line)
+        val n = if (count > 99) "99+" else count.toString()
+        text.textSize = when (n.length) { 1 -> 10f; 2 -> 8.5f; else -> 6.5f } * k
+        c.drawText(n, x0 + 12 * k, y0 + 12 * k - (text.descent() + text.ascent()) / 2, text)
     }
 
-    override fun setAlpha(alpha: Int) { line.alpha = alpha; text.alpha = alpha; solid.alpha = alpha; invalidateSelf() }
-    override fun setColorFilter(cf: ColorFilter?) { line.colorFilter = cf; text.colorFilter = cf; solid.colorFilter = cf }
+    override fun setAlpha(alpha: Int) { line.alpha = alpha; text.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(cf: ColorFilter?) { line.colorFilter = cf; text.colorFilter = cf }
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
@@ -93,9 +68,7 @@ class Glyph(private val kind: Kind, color: Int) : Drawable() {
  * it); up or down, it is so on every screen. While it is up, the screen makes room for it.
  */
 class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Unit, onNew: () -> Unit, onTabs: () -> Unit, onMenu: () -> Unit) {
-    private val back = Glyph(Glyph.Kind.BACK, Ui.FG)
-    private val forward = Glyph(Glyph.Kind.FORWARD, Ui.FG)
-    private val tabs = Glyph(Glyph.Kind.TABS, Ui.FG)
+    private val tabs = Glyph(Ui.FG)
     private val backBtn: View
     private val forwardBtn: View
     private val h = Ui.dp(a, 44)
@@ -135,11 +108,11 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
             foreground = Centered(d, Ui.dp(a, 24))
             setOnClickListener { go() }
         }.also { v -> pill.addView(v, LinearLayout.LayoutParams(0, h, 1f)) }
-        backBtn = button(back, onBack)
-        forwardBtn = button(forward, onForward)
-        button(Glyph(Glyph.Kind.PLUS, Ui.FG), onNew)
+        backBtn = button(Ico.of(a, R.drawable.ic_back, Ui.FG), onBack)
+        forwardBtn = button(Ico.of(a, R.drawable.ic_forward, Ui.FG), onForward)
+        button(Ico.of(a, R.drawable.ic_add, Ui.FG), onNew)
         button(tabs, onTabs)
-        button(Glyph(Glyph.Kind.MENU, Ui.FG), onMenu)
+        button(Ico.of(a, R.drawable.ic_menu, Ui.FG), onMenu)
         paint()
         val root = a.window.decorView as ViewGroup
         val side = Ui.dp(a, 12)

@@ -50,7 +50,7 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
   // Menu commands go to Iris's ••• menu (top page only); Iris says which one was tapped.
   const sendMenu = () => {
     if (!isTop || !nativePort) return;
-    try { nativePort.postMessage({ kind: 'menu', items: [...menu].map(([id, c]) => ({ id: String(id), name: c.name })) }); } catch (e) { /* none */ }
+    try { nativePort.postMessage({ kind: 'menu', items: [...menu].map(([id, c]) => ({ id: String(id), name: c.name, script: c.sid })) }); } catch (e) { /* none */ }
   };
   if (nativePort) nativePort.onMessage.addListener((m) => {
     if (m && m.kind === 'menu-run') { const c = menu.get(Number(m.id)); if (c) { try { c.fn(); } catch (e) { console.error(e); } } }
@@ -98,7 +98,7 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
       call({ kind: 'open', url: u, active, hid: id });
       return h;
     };
-    const register = (name, fn) => { const id = ++mid; menu.set(id, { name: String(name), fn }); sendMenu(); return id; };
+    const register = (name, fn) => { const id = ++mid; menu.set(id, { name: String(name), fn, sid: s.id }); sendMenu(); return id; };
     const unregister = (id) => { menu.delete(id); sendMenu(); };
     const g = {
       GM_info: info,

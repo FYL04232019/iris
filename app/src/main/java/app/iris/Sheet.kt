@@ -211,6 +211,67 @@ class Sheet(val a: Activity, title: String?) {
         return t
     }
 
+    /**
+     * One item of a grid (an icon over a short name): [icon] at once, or [load] sets it later (a
+     * script's own icon); [danger]: red.
+     */
+    class Tile(val label: String, val icon: android.graphics.drawable.Drawable?, val danger: Boolean = false,
+               val load: ((android.widget.ImageView) -> Unit)? = null, val go: () -> Unit)
+
+    /** Items as a grid, [cols] to a row: rounded tiles, the icon over the name (two lines at most). */
+    fun tiles(items: List<Tile>, cols: Int = 4) {
+        val gap = Ui.dp(a, 8)
+        items.chunked(cols).forEach { line ->
+            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+            line.forEachIndexed { k, it ->
+                val color = if (it.danger) Ui.DANGER else Ui.FG
+                val tile = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = Ui.round(a, Ui.FIELD, 14)
+                    clipToOutline = true
+                    foreground = Ui.ripple(a)
+                    minimumHeight = Ui.dp(a, 68)
+                    setPadding(Ui.dp(a, 4), Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 8))
+                    setOnClickListener { _ -> close(); it.go() }
+                }
+                val img = android.widget.ImageView(a).apply {
+                    if (it.icon != null) setImageDrawable(it.icon.mutate().apply { setTint(color) })
+                    it.load?.invoke(this)
+                }
+                tile.addView(img, LinearLayout.LayoutParams(Ui.dp(a, 22), Ui.dp(a, 22)).apply { bottomMargin = Ui.dp(a, 6) })
+                tile.addView(Ui.text(a, it.label, 12f, color).apply {
+                    gravity = Gravity.CENTER; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(-1, -2))
+                row.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { if (k > 0) leftMargin = gap })
+            }
+            repeat(cols - line.size) { row.addView(View(a), LinearLayout.LayoutParams(0, 0, 1f).apply { leftMargin = gap }) }
+            box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = gap })
+        }
+    }
+
+    /** A page's heading: its icon (if any), its title on one line, and under it where it is. */
+    fun head(icon: android.graphics.Bitmap?, title: String, sub: String) {
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        if (icon != null) row.addView(android.widget.ImageView(a).apply {
+            setImageBitmap(icon); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, Ui.dp(a, 8).toFloat())
+            }
+            clipToOutline = true
+        }, LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28)).apply { rightMargin = Ui.dp(a, 12) })
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(Ui.text(a, title, 15f, Ui.FG, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        if (sub.isNotBlank()) col.addView(Ui.text(a, sub, 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 12) })
+    }
+
+    /** A small line in the middle (the version). */
+    fun foot(text: String) {
+        box.addView(Ui.text(a, text, 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 4) })
+    }
+
     fun note(text: String) {
         box.addView(Ui.text(a, text, 13f, Ui.MUTED), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
     }
@@ -235,19 +296,24 @@ class Sheet(val a: Activity, title: String?) {
 
     /** One of several, as a row of chips; returns a getter for the chosen index. */
     /** [onPick]: told at once when another one is tapped. */
-    fun choose(options: List<String>, chosen: Int, onPick: ((Int) -> Unit)? = null): () -> Int {
+    /** [fill]: the choices share the row equally (else each as wide as its words, scrolling when many). */
+    fun choose(options: List<String>, chosen: Int, fill: Boolean = false, onPick: ((Int) -> Unit)? = null): () -> Int {
         var at = chosen.coerceIn(0, maxOf(0, options.size - 1))
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-        val chips = options.mapIndexed { i, o ->
+        options.forEachIndexed { i, o ->
             Ui.text(a, o, 13f).apply {
                 gravity = Gravity.CENTER
                 setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0)
                 setOnClickListener { at = i; paint(row, at); onPick?.invoke(i) }
-            }.also { row.addView(it, LinearLayout.LayoutParams(-2, Ui.dp(a, 32)).apply { rightMargin = Ui.dp(a, 8) }) }
+            }.also {
+                row.addView(it, if (fill) LinearLayout.LayoutParams(0, Ui.dp(a, 32), 1f).apply { if (i > 0) leftMargin = Ui.dp(a, 8) }
+                    else LinearLayout.LayoutParams(-2, Ui.dp(a, 32)).apply { rightMargin = Ui.dp(a, 8) })
+            }
         }
         paint(row, at)
-        box.addView(HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(row) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 4); bottomMargin = Ui.dp(a, 4) })
+        val lp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 4); bottomMargin = Ui.dp(a, 4) }
+        if (fill) box.addView(row, lp)
+        else box.addView(HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(row) }, lp)
         return { at }
     }
 
