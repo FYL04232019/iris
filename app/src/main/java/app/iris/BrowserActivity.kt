@@ -85,15 +85,18 @@ class BrowserActivity : Activity() {
             onTabs = { openGrid() },
             onMenu = { pageMenu()?.show() },
         )
-        // While the toolbar is up, the page ends above it.
+        // While the toolbar is up, the page still runs under it, told how much of its bottom is
+        // covered: its bottom bars and its end come up above the toolbar (as with Firefox's own).
         toolbar.onSpace = { space ->
             val nav = window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
-            stage.setPadding(0, 0, 0, if (space == 0) 0 else (nav + space - root.paddingBottom).coerceAtLeast(0))
+            val covered = if (space == 0) 0 else (nav + space - root.paddingBottom).coerceAtLeast(0)
+            view.setDynamicToolbarMaxHeight(covered)
+            view.setVerticalClipping(-covered)
         }
         slide = PageSlide(this, root, toolbar,
             leftOf = { val i = Tabs.index; if (i > 0) Thumbs.view(this, Tabs.list[i - 1]) else Thumbs.home(this) },
             rightOf = { Tabs.list.getOrNull(Tabs.index + 1)?.let { Thumbs.view(this, it) } },
-            toLeft = { val i = Tabs.index; if (i > 0) Tabs.select(Tabs.list[i - 1]) else home() },
+            toLeft = { val i = Tabs.index; if (i > 0) Tabs.select(Tabs.list[i - 1]) else { Tabs.atHome = true; home() } },
             toRight = { Tabs.list.getOrNull(Tabs.index + 1)?.let { Tabs.select(it) } },
             before = { snap() },
         )
@@ -122,6 +125,7 @@ class BrowserActivity : Activity() {
         val s = Tabs.current
         // The last tab closed (back from it too): back to the home page, not out of the app.
         if (s == null) {
+            Tabs.atHome = true
             startActivity(android.content.Intent(this, MainActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
             finish()
@@ -129,6 +133,11 @@ class BrowserActivity : Activity() {
         }
         Tabs.list.forEach { watch(it) }
         paintTools()
+        // A new tab (＋) is the home page: shown there (when this screen is the one in front).
+        if (Tabs.isHome(s)) {
+            if (resumed) { Tabs.atHome = false; home() }
+            return
+        }
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
         shown = s
         val app = Tabs.isApp(s)
@@ -178,21 +187,30 @@ class BrowserActivity : Activity() {
 
     private fun openGrid() = snap { grid.show() }
 
-    /** ＋: a new tab is the home page (what is opened there is the new tab); its box ready to type in. */
+    /** ＋: a new tab, after this one; it shows the home page (show() takes it there). */
     private fun newTab() {
         snap()
-        startActivity(android.content.Intent(this, MainActivity::class.java)
-            .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("type", true))
+        Tabs.newHome()
     }
 
-    /** Left of the first tab: the home page. */
+    /** The home page: left of the first tab, or a new tab. */
     private fun home() {
         startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
+    private var resumed = false
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        toolbar.sync()
+        Tabs.current?.let { if (!Tabs.isHome(it)) Tabs.atHome = false }
+    }
+
     override fun onPause() {
         super.onPause()
+        resumed = false
         snap()
     }
 

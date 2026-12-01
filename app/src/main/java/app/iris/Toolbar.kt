@@ -89,8 +89,8 @@ class Glyph(private val kind: Kind, color: Int) : Drawable() {
 /**
  * The bottom toolbar: ← → ＋ [tabs] ≡ in a floating capsule (44dp, as the home page's search box:
  * the same fill, 12 from the sides, 8 above the gesture bar), on the home page and on tabs alike.
- * It comes up with a swipe up from the bottom and goes only with a swipe down on it; while it is up,
- * the screen makes room for it.
+ * It comes up with a swipe up from the bottom and goes only with a swipe down on it (or just above
+ * it); up or down, it is so on every screen. While it is up, the screen makes room for it.
  */
 class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Unit, onNew: () -> Unit, onTabs: () -> Unit, onMenu: () -> Unit) {
     private val back = Glyph(Glyph.Kind.BACK, Ui.FG)
@@ -133,6 +133,8 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
             (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = nav + gap
             v.requestLayout()
             if (!shown) v.translationY = full()
+            val ime = insets.isVisible(android.view.WindowInsets.Type.ime())
+            if (ime != imeUp) { imeUp = ime; tell() }
             insets
         }
         view.visibility = View.INVISIBLE
@@ -163,23 +165,54 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     /** How far it is up (px). */
     fun pulled() = full() - view.translationY
 
-    /** Told the room it takes over the bottom (above the gesture bar) when it comes up, 0 when it goes: the screen makes room for it. */
+    /**
+     * Told the room it takes over the bottom (above the gesture bar) while it is up, 0 while it is
+     * down or the keyboard is up (the keyboard covers it then; the screen makes room for that only).
+     */
     var onSpace: ((Int) -> Unit)? = null
+    private var imeUp = false
+    private var space = 0
+
+    private fun tell() {
+        val sp = if (shown && !imeUp) h + gap else 0
+        if (sp != space) { space = sp; onSpace?.invoke(sp) }
+    }
 
     fun show() {
         if (!shown && view.translationY >= full()) paint()
-        val was = shown
-        shown = true
+        shown = true; up = true
         view.animate().translationY(0f).setDuration(160).start()
-        if (!was) onSpace?.invoke(h + gap)
+        tell()
     }
 
     fun hide() {
-        if (!shown && view.translationY >= full()) return
-        val was = shown
-        shown = false
+        shown = false; up = false
         view.animate().translationY(full()).setDuration(160).start()
-        if (was) onSpace?.invoke(0)
+        tell()
+    }
+
+    /** Up or down as the app's toolbar is (one for every screen): on coming back to a screen. */
+    fun sync() {
+        if (up == shown) { tell(); return }
+        view.animate().cancel()
+        if (up) paint()
+        shown = up
+        view.translationY = if (up) 0f else full()
+        tell()
+    }
+
+    companion object {
+        /** The toolbar is up (on every screen, until swiped down). */
+        var up = false
+    }
+
+    /** On the toolbar, or within the strip just above it (32dp, as high as the one it comes up from). */
+    fun near(e: MotionEvent): Boolean {
+        if (!shown) return false
+        val r = android.graphics.Rect()
+        if (!view.getGlobalVisibleRect(r)) return false
+        r.top -= Ui.dp(a, 32)
+        return r.contains(e.rawX.toInt(), e.rawY.toInt())
     }
 
     fun contains(e: MotionEvent): Boolean {
@@ -260,7 +293,7 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
                 x0 = e.rawX; y0 = e.rawY
                 // Under a sheet or the tab list: not ours.
                 if (covered()) { mode = Mode.NONE; return false }
-                onBar = bar.contains(e)
+                onBar = bar.near(e)
                 val bottom = stripBottom()
                 val inStrip = !bar.shown && e.rawY <= bottom && e.rawY >= bottom - Ui.dp(a, 32)
                 val w = a.window.decorView.width

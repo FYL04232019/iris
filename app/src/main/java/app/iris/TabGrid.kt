@@ -46,6 +46,7 @@ object Thumbs {
     }
 
     fun view(c: Context, s: GeckoSession): View {
+        if (Tabs.isHome(s)) return home(c)
         Tabs.thumbs[s]?.let { b -> return TopCrop(c).apply { setImageBitmap(b); setBackgroundColor(Color.WHITE) } }
         val u = Tabs.urls[s].orEmpty()
         return LinearLayout(c).apply {
@@ -153,9 +154,13 @@ class TabGrid(private val a: Activity, private val pick: (GeckoSession) -> Unit,
         }
     }
 
+    /** Told after it goes (the tabs may have changed). */
+    var after: (() -> Unit)? = null
+
     fun close() {
         if (!open) return
         open = false
+        after?.invoke()
         a.currentFocus?.let { f -> a.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(f.windowToken, 0) }
         layer.animate().alpha(0f).setDuration(120).withEndAction { (layer.parent as? ViewGroup)?.removeView(layer) }.start()
     }
@@ -209,7 +214,8 @@ class TabGrid(private val a: Activity, private val pick: (GeckoSession) -> Unit,
         }
         val icon = if (u.startsWith("http")) Icons.peek(c, u) else null
         if (icon != null) top.addView(ImageView(c).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16)).apply { rightMargin = Ui.dp(c, 6) })
-        top.addView(Ui.text(c, Tabs.titles[s]?.takeIf { it.isNotBlank() } ?: u.ifBlank { "新标签" }, 12f, Ui.FG).apply {
+        val name = if (Tabs.isHome(s)) "新标签页" else Tabs.titles[s]?.takeIf { it.isNotBlank() } ?: u.ifBlank { "新标签页" }
+        top.addView(Ui.text(c, name, 12f, Ui.FG).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(Glyph.button(c, Glyph.Kind.CLOSE, Ui.MUTED, 16).apply {

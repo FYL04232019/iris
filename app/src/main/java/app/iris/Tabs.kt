@@ -25,8 +25,36 @@ object Tabs {
     val urls = java.util.WeakHashMap<GeckoSession, String>()
     val titles = java.util.WeakHashMap<GeckoSession, String>()
     val thumbs = java.util.WeakHashMap<GeckoSession, android.graphics.Bitmap>()
-    /** The home page's last picture (it is the page left of every tab). */
+    /** The home page's last picture (the page left of every tab, and what a new tab shows). */
     var home: android.graphics.Bitmap? = null
+
+    /** On the home page left of every tab (not on any tab). */
+    var atHome = true
+
+    // New tabs (＋): they show the home page until a site is opened in them.
+    private val homes = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
+    fun isHome(s: GeckoSession) = s in homes
+
+    /** ＋: a new tab (the home page), right after the one on screen, shown. */
+    fun newHome(): GeckoSession {
+        val session = GeckoSession()
+        app[session] = false
+        homes += session
+        session.open(IrisApp.instance.runtime)
+        IrisApp.instance.testExtension?.let { watchClose(session, it) }
+        place(session)
+        atHome = false
+        onChange?.invoke()
+        return session
+    }
+
+    /** A site opened from a new tab: in that tab. */
+    fun fill(s: GeckoSession, url: String, asApp: Boolean) {
+        homes -= s
+        app[s] = asApp
+        urls[s] = url
+        s.loadUri(url)
+    }
 
     /** A new tab goes right after the one on screen, and is shown. */
     private fun place(session: GeckoSession) {
@@ -89,6 +117,7 @@ object Tabs {
         if (i < index || (i == index && index >= list.size)) index--
         if (list.isEmpty()) index = -1
         thumbs.remove(session)
+        homes.remove(session)
         session.close()
         onChange?.invoke()
     }

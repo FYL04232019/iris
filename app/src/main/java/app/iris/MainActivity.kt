@@ -122,12 +122,14 @@ class MainActivity : Activity() {
         Ui.darkBarIcons(this)
         TapAway.holdFocus(outer)
 
-        // The bottom toolbar and swipe, as on a tab: this page is the one left of every tab.
-        grid = TabGrid(this, pick = { Tabs.select(it); toTabs() }, add = { typeIn() })
+        // The bottom toolbar and swipe, as on a tab. This page is the one left of every tab, and
+        // also what a new tab (＋) shows until a site is opened in it.
+        grid = TabGrid(this, pick = { goTo(it) }, add = { newTab() })
+        grid.after = { paintTabs() }
         toolbar = BottomBar(this,
             onBack = { },
             onForward = { toTabs() },
-            onNew = { typeIn() },
+            onNew = { newTab() },
             onTabs = { grid.show() },
             onMenu = { moreMenu() },
         )
@@ -138,10 +140,23 @@ class MainActivity : Activity() {
             fab.requestApplyInsets()
         }
         slide = PageSlide(this, outer, toolbar,
-            leftOf = { null },
-            rightOf = { Tabs.list.firstOrNull()?.let { Thumbs.view(this, it) } },
-            toLeft = { },
-            toRight = { Tabs.list.firstOrNull()?.let { Tabs.select(it); toTabs() } },
+            leftOf = {
+                if (homeTab() == null) null
+                else Tabs.list.getOrNull(Tabs.index - 1)?.let { Thumbs.view(this, it) } ?: Thumbs.home(this)
+            },
+            rightOf = {
+                val next = if (homeTab() == null) Tabs.list.firstOrNull() else Tabs.list.getOrNull(Tabs.index + 1)
+                next?.let { Thumbs.view(this, it) }
+            },
+            toLeft = {
+                val prev = Tabs.list.getOrNull(Tabs.index - 1)
+                if (prev != null) goTo(prev) else { Tabs.atHome = true; paintTabs() }
+            },
+            toRight = {
+                val next = if (homeTab() == null) Tabs.list.firstOrNull() else Tabs.list.getOrNull(Tabs.index + 1)
+                next?.let { goTo(it) }
+            },
+            before = { snapHome() },
         )
         edge = BottomEdge(this, toolbar, slide)
         applyLook()
@@ -152,12 +167,35 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         render()
+        paintTabs()
+        toolbar.sync()
+        if (search.hasFocus()) outer.requestFocus()
+    }
+
+    /** The new tab (＋) this page is showing; null: this is the page left of every tab. */
+    private fun homeTab() = if (Tabs.atHome) null else Tabs.current?.takeIf { Tabs.isHome(it) }
+
+    /** The tab count, and the toolbar's arrows: → back to the tabs (from the page left of them). */
+    private fun paintTabs() {
         val n = Tabs.list.size
         tabsGlyph.count = n
         tabsBtn.visibility = if (n > 0) View.VISIBLE else View.GONE
-        toolbar.set(false, Tabs.current != null, n)
-        if (intent.getBooleanExtra("type", false)) { intent.removeExtra("type"); typeIn() }
-        else if (search.hasFocus()) outer.requestFocus()
+        toolbar.set(false, homeTab() == null && Tabs.current != null, n)
+    }
+
+    /** ＋: a new tab after the one on screen, showing this page. */
+    private fun newTab() {
+        snapHome()
+        Tabs.newHome()
+        scroll.scrollTo(0, 0)
+        paintTabs()
+    }
+
+    /** To a tab: a new one stays on this page, any other is shown on the tabs' screen. */
+    private fun goTo(s: org.mozilla.geckoview.GeckoSession) {
+        Tabs.atHome = false
+        Tabs.select(s)
+        if (Tabs.isHome(s)) paintTabs() else toTabs()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -167,7 +205,11 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        // This page's picture, for swiping right from the first tab.
+        snapHome()
+    }
+
+    /** This page's picture: for swiping over to it, and for new tabs in the tab list. */
+    private fun snapHome() {
         val v = outer
         if (v.width > 0 && v.height > 0) runCatching {
             val b = Bitmap.createBitmap(v.width / 2, v.height / 2, Bitmap.Config.ARGB_8888)
@@ -182,24 +224,30 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (grid.open) { grid.close(); return }
+        // On a new tab: back closes it (as on any tab at its start); its neighbour comes up.
+        val t = homeTab()
+        if (t != null) {
+            Tabs.close(t)
+            val n = Tabs.current
+            when {
+                n == null -> { Tabs.atHome = true; paintTabs() }
+                Tabs.isHome(n) -> paintTabs()
+                else -> toTabs()
+            }
+            return
+        }
         @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     /** To the tab on screen (no slide-in: the swipe already brought it). */
     private fun toTabs() {
-        if (Tabs.current == null) return
+        val s = Tabs.current ?: return
+        Tabs.atHome = false
+        if (Tabs.isHome(s)) { paintTabs(); return }
         startActivity(Intent(this, BrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
-    /** ＋ (a new tab is this page): the box ready to type in. */
-    private fun typeIn() {
-        scroll.smoothScrollTo(0, 0)
-        search.requestFocus()
-        search.postDelayed({
-            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(search, 0)
-        }, 120)
-    }
 
     private fun toUrl(q: String): String = when {
         q.contains("://") -> q
@@ -207,8 +255,12 @@ class MainActivity : Activity() {
         else -> "https://www.bing.com/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")
     }
 
-    private fun go(url: String, app: Boolean = false) =
+    /** Opening a site: in the new tab this page is showing, else as a new tab. */
+    private fun go(url: String, app: Boolean = false) {
+        val t = homeTab()
+        if (t != null) { Tabs.fill(t, url, app); toTabs(); return }
         startActivity(Intent(this, BrowserActivity::class.java).putExtra("url", url).putExtra("app", app))
+    }
 
     fun refresh() = render()
 
