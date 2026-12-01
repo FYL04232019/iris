@@ -43,6 +43,8 @@ class MainActivity : Activity() {
             setPadding(Ui.dp(c, 16), Ui.dp(c, 12), Ui.dp(c, 16), Ui.dp(c, 24))
         }
         search = EditText(c).apply {
+            // A search box, not a form: no autofill offer when it is tapped.
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             hint = "搜索或输入网址"
             setSingleLine()
             textSize = 15f

@@ -37,6 +37,7 @@ class BrowserActivity : Activity() {
             setPadding(Ui.dp(c, 12), Ui.dp(c, 8), Ui.dp(c, 12), Ui.dp(c, 8))
         }
         address = EditText(c).apply {
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             setOnFocusChangeListener { _, has -> if (has) showBar(true) }
             setSingleLine()
             textSize = 14f
@@ -109,7 +110,13 @@ class BrowserActivity : Activity() {
 
     private fun show() {
         val s = Tabs.current
-        if (s == null) { finish(); return }
+        // The last tab closed (back from it too): back to the home page, not out of the app.
+        if (s == null) {
+            startActivity(android.content.Intent(this, MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            finish()
+            return
+        }
         count.text = Tabs.list.size.toString()
         Tabs.list.forEach { watch(it) }
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
