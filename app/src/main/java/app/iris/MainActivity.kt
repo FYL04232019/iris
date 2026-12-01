@@ -694,7 +694,6 @@ class MainActivity : Activity() {
             row("标签管理") { Tags.manage(this@MainActivity) { render() } }
             row("导出导航") { exportNav() }
             row("导入导航") { importNav() }
-            row("测试") { test() }
             note("Iris " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
         }.show()
     }
@@ -894,22 +893,6 @@ class MainActivity : Activity() {
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
-
-    /** The prototype's four checks, kept for later engine updates: the panel shows only on a page opened from here. */
-    private fun test() {
-        val prefs = getSharedPreferences("iris", MODE_PRIVATE)
-        val s = Sheet(this, "运行测试")
-        s.note("打开这个网址，页面顶上出四项检查：开头注入、带登录的后台请求、网页里执行代码、开关标签。")
-        val f = s.field("https://", prefs.getString("lastUrl", "https://") ?: "https://", uri = true)
-        s.buttons("取消" to { true }, "打开" to {
-            var u = f.text.toString().trim()
-            if (!u.contains("://")) u = "https://$u"
-            prefs.edit().putString("lastUrl", u).apply()
-            go(u.substringBefore('#') + "#iris-test")
-            true
-        })
-        s.show()
-    }
 
     companion object {
         const val EXPORT = 1
