@@ -18,7 +18,8 @@ import org.mozilla.geckoview.GeckoView
 class BrowserActivity : Activity() {
     private lateinit var view: GeckoView
     private lateinit var address: EditText
-    private lateinit var star: TextView
+    private lateinit var star: View
+    private lateinit var stage: android.widget.FrameLayout
     private lateinit var head: LinearLayout
     private lateinit var bar: LinearLayout
     private lateinit var root: LinearLayout
@@ -60,8 +61,7 @@ class BrowserActivity : Activity() {
         }
         bar.addView(address, LinearLayout.LayoutParams(0, Ui.dp(c, 36), 1f))
         // ☆: adds this page to the home page (★ when it is there already: change or remove it).
-        star = Ui.text(c, "☆", 18f, Ui.FG).apply {
-            gravity = android.view.Gravity.CENTER
+        star = Glyph.button(c, Glyph.Kind.STAR, Ui.FG).apply {
             background = Ui.round(c, Ui.CARD, 18)
             setOnClickListener { addToHome() }
         }
@@ -69,7 +69,7 @@ class BrowserActivity : Activity() {
         head.addView(bar)
         root.addView(head)
         view = IrisGeckoView(c).apply { importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES }
-        val stage = android.widget.FrameLayout(c)
+        stage = android.widget.FrameLayout(c)
         stage.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
         root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         Ui.fitBars(root, head, 0)
@@ -81,10 +81,15 @@ class BrowserActivity : Activity() {
         toolbar = BottomBar(this,
             onBack = { Tabs.current?.goBack() },
             onForward = { Tabs.current?.goForward() },
-            onNew = { toolbar.hide(); newTab() },
-            onTabs = { toolbar.hide(); openGrid() },
-            onMenu = { toolbar.hide(); pageMenu()?.show() },
+            onNew = { newTab() },
+            onTabs = { openGrid() },
+            onMenu = { pageMenu()?.show() },
         )
+        // While the toolbar is up, the page ends above it.
+        toolbar.onSpace = { space ->
+            val nav = window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
+            stage.setPadding(0, 0, 0, if (space == 0) 0 else (nav + space - root.paddingBottom).coerceAtLeast(0))
+        }
         slide = PageSlide(this, root, toolbar,
             leftOf = { val i = Tabs.index; if (i > 0) Thumbs.view(this, Tabs.list[i - 1]) else Thumbs.home(this) },
             rightOf = { Tabs.list.getOrNull(Tabs.index + 1)?.let { Thumbs.view(this, it) } },
@@ -189,7 +194,6 @@ class BrowserActivity : Activity() {
     override fun onPause() {
         super.onPause()
         snap()
-        toolbar.hide()
     }
 
     /**
@@ -213,7 +217,6 @@ class BrowserActivity : Activity() {
         val s = shown ?: return
         val dy = y - lastY
         lastY = y
-        if (dy != 0 && toolbar.shown) toolbar.hide()
         if (Tabs.isApp(s) || address.hasFocus()) return
         if (android.os.SystemClock.uptimeMillis() < quietUntil) return
         if (y <= 0) { showBar(true); return }
@@ -375,8 +378,8 @@ class BrowserActivity : Activity() {
 
     private fun paintStar() {
         val u = Tabs.current?.let { urls[it] }
-        star.text = if (Nav.find(u) != null) "★" else "☆"
-        star.setTextColor(if (Nav.find(u) != null) Ui.ACCENT else Ui.FG)
+        val on = Nav.find(u) != null
+        star.foreground = Centered(Glyph(if (on) Glyph.Kind.STAR_ON else Glyph.Kind.STAR, if (on) Ui.ACCENT else Ui.FG), Ui.dp(this, 20))
     }
 
     // A page's file upload: Android's own picker; [done] gets what was picked (nothing: cancelled).
@@ -459,7 +462,6 @@ class BrowserActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (grid.open) { grid.close(); return }
-        if (toolbar.shown) { toolbar.hide(); return }
         val s = Tabs.current ?: return super.onBackPressed()
         if (backable[s] == true) s.goBack() else Tabs.close(s)
     }

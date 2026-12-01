@@ -27,9 +27,12 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
-    private lateinit var more: TextView
+    private lateinit var more: View
     /** Shown while 隐私遮挡 is on; tap: off. */
-    private lateinit var eye: TextView
+    private lateinit var eye: View
+    private lateinit var fab: View
+    /** The room the toolbar takes while it is up (0: down). */
+    private var barSpace = 0
     private lateinit var outer: FrameLayout
     private lateinit var scroll: ScrollView
     private lateinit var backdrop: ImageView
@@ -68,13 +71,11 @@ class MainActivity : Activity() {
         // The search box, and ⋯ beside it for what is seldom used (export, import, the engine checks).
         val top = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
         top.addView(search, LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1f))
-        more = Ui.text(c, "⋯", 18f, Ui.FG, bold = true).apply {
-            gravity = Gravity.CENTER
+        more = Glyph.button(c, Glyph.Kind.MORE, Ui.FG).apply {
             background = Ui.round(c, Ui.CARD, 22)
             setOnClickListener { moreMenu() }
         }
-        eye = Ui.text(c, "👁", 16f, Color.WHITE).apply {
-            gravity = Gravity.CENTER
+        eye = Glyph.button(c, Glyph.Kind.EYE, Color.WHITE).apply {
             background = Ui.round(c, Ui.ACCENT, 22)
             contentDescription = "关闭隐私遮挡"
             setOnClickListener { Look.setVeil(c, Look.VEIL_OFF); render() }
@@ -100,8 +101,7 @@ class MainActivity : Activity() {
         backdrop = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
         outer = FrameLayout(c).apply { setBackgroundColor(Ui.BG); addView(backdrop, FrameLayout.LayoutParams(-1, -1)); addView(scroll) }
         // + (bottom right, Material 3's FAB one size down): add a site, install an app, a new group.
-        val fab = Ui.text(c, "+", 26f, Color.WHITE).apply {
-            gravity = Gravity.CENTER
+        fab = Glyph.button(c, Glyph.Kind.PLUS, Color.WHITE, 24).apply {
             background = Ui.round(c, Ui.ACCENT, 14)
             elevation = Ui.dp(c, 3).toFloat()
             setOnClickListener { addMenu() }
@@ -112,7 +112,7 @@ class MainActivity : Activity() {
         // Above the gesture bar; the list's end clears the button.
         fab.setOnApplyWindowInsetsListener { v, insets ->
             val b = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
-            (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = Ui.dp(c, 16) + b
+            (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = Ui.dp(c, 16) + b + barSpace
             v.requestLayout()
             insets
         }
@@ -127,10 +127,16 @@ class MainActivity : Activity() {
         toolbar = BottomBar(this,
             onBack = { },
             onForward = { toTabs() },
-            onNew = { toolbar.hide(); typeIn() },
-            onTabs = { toolbar.hide(); grid.show() },
-            onMenu = { toolbar.hide(); moreMenu() },
+            onNew = { typeIn() },
+            onTabs = { grid.show() },
+            onMenu = { moreMenu() },
         )
+        // While the toolbar is up, + sits above it and the list can scroll clear of it.
+        toolbar.onSpace = { space ->
+            barSpace = space
+            col.setPadding(col.paddingLeft, col.paddingTop, col.paddingRight, Ui.dp(c, 88) + space)
+            fab.requestApplyInsets()
+        }
         slide = PageSlide(this, outer, toolbar,
             leftOf = { null },
             rightOf = { Tabs.list.firstOrNull()?.let { Thumbs.view(this, it) } },
@@ -138,7 +144,6 @@ class MainActivity : Activity() {
             toRight = { Tabs.list.firstOrNull()?.let { Tabs.select(it); toTabs() } },
         )
         edge = BottomEdge(this, toolbar, slide)
-        scroll.setOnScrollChangeListener { _, _, y, _, oy -> if (y != oy && toolbar.shown) toolbar.hide() }
         applyLook()
 
         IrisApp.instance.withTestExtension { }
@@ -162,7 +167,6 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        toolbar.hide()
         // This page's picture, for swiping right from the first tab.
         val v = outer
         if (v.width > 0 && v.height > 0) runCatching {
@@ -178,7 +182,6 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (grid.open) { grid.close(); return }
-        if (toolbar.shown) { toolbar.hide(); return }
         @Suppress("DEPRECATION") super.onBackPressed()
     }
 
@@ -664,7 +667,7 @@ class MainActivity : Activity() {
         val size = Ui.dp(c, 40)
         val face = FrameLayout(c)
         if (url == null) {
-            face.addView(Ui.text(c, "+", 22f, Ui.ACCENT).apply { gravity = Gravity.CENTER; background = Ui.round(c, Ui.FIELD, 12) }, FrameLayout.LayoutParams(-1, -1))
+            face.addView(Glyph.button(c, Glyph.Kind.PLUS, Ui.ACCENT, 22).apply { background = Ui.round(c, Ui.FIELD, 12) }, FrameLayout.LayoutParams(-1, -1))
         } else {
             val letter = Ui.text(c, (name.trim().firstOrNull() ?: Icons.host(url).first()).uppercase(), 17f, Color.WHITE, bold = true).apply {
                 gravity = Gravity.CENTER

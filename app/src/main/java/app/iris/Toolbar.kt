@@ -19,7 +19,14 @@ import android.widget.LinearLayout
 
 /** Line icons on a 24 grid (Material's outlined style, 2 wide). */
 class Glyph(private val kind: Kind, color: Int) : Drawable() {
-    enum class Kind { BACK, FORWARD, PLUS, MENU, TABS }
+    enum class Kind { BACK, FORWARD, PLUS, MENU, TABS, STAR, STAR_ON, MORE, CLOSE, EYE }
+
+    companion object {
+        /** A button showing one icon, drawn [sizeDp] square in its middle (centred by geometry, not by a font). */
+        fun button(c: android.content.Context, kind: Kind, color: Int, sizeDp: Int = 20): View = View(c).apply {
+            foreground = Centered(Glyph(kind, color), Ui.dp(c, sizeDp))
+        }
+    }
 
     /** For [Kind.TABS]: the number in the square. */
     var count = 0
@@ -29,6 +36,7 @@ class Glyph(private val kind: Kind, color: Int) : Drawable() {
         this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+    private val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
 
     override fun draw(c: Canvas) {
         val b = bounds
@@ -44,6 +52,23 @@ class Glyph(private val kind: Kind, color: Int) : Drawable() {
             Kind.FORWARD -> { p.moveTo(X(5f), Y(12f)); p.lineTo(X(19f), Y(12f)); p.moveTo(X(13f), Y(6f)); p.lineTo(X(19f), Y(12f)); p.lineTo(X(13f), Y(18f)) }
             Kind.PLUS -> { p.moveTo(X(12f), Y(5f)); p.lineTo(X(12f), Y(19f)); p.moveTo(X(5f), Y(12f)); p.lineTo(X(19f), Y(12f)) }
             Kind.MENU -> { for (y in listOf(7f, 12f, 17f)) { p.moveTo(X(4.5f), Y(y)); p.lineTo(X(19.5f), Y(y)) } }
+            Kind.CLOSE -> { p.moveTo(X(6.5f), Y(6.5f)); p.lineTo(X(17.5f), Y(17.5f)); p.moveTo(X(17.5f), Y(6.5f)); p.lineTo(X(6.5f), Y(17.5f)) }
+            Kind.MORE -> { for (x in listOf(5.5f, 12f, 18.5f)) c.drawCircle(X(x), Y(12f), 1.6f * k, solid); return }
+            Kind.STAR, Kind.STAR_ON -> {
+                // Five points round the middle of the 24 grid (its outer radius 9.5, inner 4).
+                for (i in 0 until 10) {
+                    val r = if (i % 2 == 0) 9.5f else 4f
+                    val t = Math.toRadians(-90.0 + i * 36.0)
+                    val x = X(12f + r * Math.cos(t).toFloat()); val y = Y(12.6f + r * Math.sin(t).toFloat())
+                    if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                }
+                p.close()
+                if (kind == Kind.STAR_ON) { c.drawPath(p, solid) }
+            }
+            Kind.EYE -> {
+                p.moveTo(X(2.5f), Y(12f)); p.quadTo(X(12f), Y(3f), X(21.5f), Y(12f)); p.quadTo(X(12f), Y(21f), X(2.5f), Y(12f)); p.close()
+                c.drawCircle(X(12f), Y(12f), 3f * k, line)
+            }
             Kind.TABS -> {
                 c.drawRoundRect(RectF(X(4f), Y(4f), X(20f), Y(20f)), 3 * k, 3 * k, line)
                 val n = if (count > 99) "99+" else count.toString()
@@ -55,8 +80,8 @@ class Glyph(private val kind: Kind, color: Int) : Drawable() {
         c.drawPath(p, line)
     }
 
-    override fun setAlpha(alpha: Int) { line.alpha = alpha; text.alpha = alpha; invalidateSelf() }
-    override fun setColorFilter(cf: ColorFilter?) { line.colorFilter = cf; text.colorFilter = cf }
+    override fun setAlpha(alpha: Int) { line.alpha = alpha; text.alpha = alpha; solid.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(cf: ColorFilter?) { line.colorFilter = cf; text.colorFilter = cf; solid.colorFilter = cf }
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
@@ -64,8 +89,8 @@ class Glyph(private val kind: Kind, color: Int) : Drawable() {
 /**
  * The bottom toolbar: ← → ＋ [tabs] ≡ in a floating capsule (44dp, as the home page's search box:
  * the same fill, 12 from the sides, 8 above the gesture bar), on the home page and on tabs alike.
- * It comes up with a swipe up from the bottom and goes with a tap or a scroll of the page, or a
- * swipe down on it.
+ * It comes up with a swipe up from the bottom and goes only with a swipe down on it; while it is up,
+ * the screen makes room for it.
  */
 class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Unit, onNew: () -> Unit, onTabs: () -> Unit, onMenu: () -> Unit) {
     private val back = Glyph(Glyph.Kind.BACK, Ui.FG)
@@ -91,7 +116,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     init {
         fun button(d: Drawable, go: () -> Unit): View = View(a).apply {
             background = Ui.ripple(a)
-            foreground = InsetDrawableCentered(d, Ui.dp(a, 24))
+            foreground = Centered(d, Ui.dp(a, 24))
             setOnClickListener { go() }
         }.also { v -> view.addView(v, LinearLayout.LayoutParams(0, h, 1f)) }
         backBtn = button(back, onBack)
@@ -138,8 +163,24 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     /** How far it is up (px). */
     fun pulled() = full() - view.translationY
 
-    fun show() { if (!shown && view.translationY >= full()) paint(); shown = true; view.animate().translationY(0f).setDuration(160).start() }
-    fun hide() { if (!shown && view.translationY >= full()) return; shown = false; view.animate().translationY(full()).setDuration(160).start() }
+    /** Told the room it takes over the bottom (above the gesture bar) when it comes up, 0 when it goes: the screen makes room for it. */
+    var onSpace: ((Int) -> Unit)? = null
+
+    fun show() {
+        if (!shown && view.translationY >= full()) paint()
+        val was = shown
+        shown = true
+        view.animate().translationY(0f).setDuration(160).start()
+        if (!was) onSpace?.invoke(h + gap)
+    }
+
+    fun hide() {
+        if (!shown && view.translationY >= full()) return
+        val was = shown
+        shown = false
+        view.animate().translationY(full()).setDuration(160).start()
+        if (was) onSpace?.invoke(0)
+    }
 
     fun contains(e: MotionEvent): Boolean {
         if (!shown) return false
@@ -147,8 +188,10 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         return view.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt())
     }
 
-    /** A drawable drawn [size] px square in the middle of the view. */
-    private class InsetDrawableCentered(private val d: Drawable, private val size: Int) : Drawable() {
+}
+
+/** A drawable drawn [size] px square in the middle of the view. */
+class Centered(private val d: Drawable, private val size: Int) : Drawable() {
         override fun draw(c: Canvas) {
             val b = bounds
             d.setBounds(b.centerX() - size / 2, b.centerY() - size / 2, b.centerX() + size / 2, b.centerY() + size / 2)
@@ -158,7 +201,6 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         override fun setColorFilter(cf: ColorFilter?) = d.setColorFilter(cf)
         @Deprecated("Deprecated in Java")
         override fun getOpacity() = PixelFormat.TRANSLUCENT
-    }
 }
 
 /**
@@ -168,8 +210,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
  *   that had stopped: up 24dp or more, it stays;
  * - a swipe left or right from anywhere along that strip, or along the toolbar: [onSlide] (switching
  *   tabs), the page following the finger;
- * - a swipe down on the toolbar: it goes; a touch anywhere else on the page while it is up: it goes
- *   (the touch still reaches the page).
+ * - a swipe down on the toolbar: it goes (nothing else puts it away).
  * Until the swipe is told apart from a tap, the page gets the touch too; once it is ours, the page
  * gets a cancel.
  */
@@ -225,7 +266,6 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
                 val w = a.window.decorView.width
                 upAllowed = inStrip && e.rawX >= w / 3f && e.rawX <= w * 2f / 3f
                 mode = if (inStrip || onBar) Mode.MAYBE else Mode.NONE
-                if (bar.shown && !onBar) bar.hide()
                 return false
             }
         }

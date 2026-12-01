@@ -89,8 +89,7 @@ class TabGrid(private val a: Activity, private val pick: (GeckoSession) -> Unit,
     private val grid = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val head = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val scroll = ScrollView(a)
-    private val fab = Ui.text(a, "+", 28f, Color.WHITE).apply {
-        gravity = Gravity.CENTER
+    private val fab = Glyph.button(a, Glyph.Kind.PLUS, Color.WHITE, 24).apply {
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Ui.ACCENT) }
         elevation = Ui.dp(a, 4).toFloat()
         setOnClickListener { close(); add() }
@@ -213,8 +212,7 @@ class TabGrid(private val a: Activity, private val pick: (GeckoSession) -> Unit,
         top.addView(Ui.text(c, Tabs.titles[s]?.takeIf { it.isNotBlank() } ?: u.ifBlank { "新标签" }, 12f, Ui.FG).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(Ui.text(c, "✕", 13f, Ui.MUTED).apply {
-            gravity = Gravity.CENTER
+        top.addView(Glyph.button(c, Glyph.Kind.CLOSE, Ui.MUTED, 16).apply {
             background = Ui.ripple(c)
             setOnClickListener { closeTab(s) }
         }, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)))
