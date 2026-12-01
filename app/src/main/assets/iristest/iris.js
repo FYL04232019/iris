@@ -104,9 +104,19 @@
     // what scrolls up fades into it.
     pinnedBelow = pinnedUnder();
     const c = barColor();
-    const solid = pinnedBelow ? top / k : Math.max(0, top - 8) / k;
+    // Its shape (外观 → 状态栏 → 形状): the ways in the app's order, the first that applies —
+    // 跟顶栏 (solid while the site's bar is pinned under it), 渐隐 (its last px fade), 实色.
+    const shapes = plan && Array.isArray(plan.shapes) ? plan.shapes : ['header', 'fade'];
+    const fadePx = plan && plan.fade > 0 ? plan.fade : 8;
+    let full = false;
+    for (const w of shapes) {
+      if (w === 'header') { if (pinnedBelow) { full = true; break; } continue; }
+      if (w === 'fade') { full = false; break; }
+      if (w === 'solid') { full = true; break; }
+    }
+    const solid = full ? top / k : Math.max(0, top - fadePx) / k;
     veilInner.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
-      'background:linear-gradient(to bottom,' + c + ' 0,' + c + ' ' + solid + 'px,' + (pinnedBelow ? c : 'transparent') + ' 100%)';
+      'background:linear-gradient(to bottom,' + c + ' 0,' + c + ' ' + solid + 'px,' + (full ? c : 'transparent') + ' 100%)';
     veilTint.style.cssText = 'display:none';
   };
   // Is something fixed or sticky right under the status bar (a site's own bar pinned there)?
