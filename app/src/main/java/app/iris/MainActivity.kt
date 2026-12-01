@@ -549,6 +549,7 @@ class MainActivity : Activity() {
             row("导出导航") { exportNav() }
             row("导入导航") { importNav() }
             row("测试") { test() }
+            note("Iris " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
         }.show()
     }
 
@@ -621,7 +622,7 @@ class MainActivity : Activity() {
         val (top, bottom) = APP_COLORS[Scripts.list.indexOf(sc).coerceAtLeast(0) % APP_COLORS.size]
         face.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom))
         face.addView(Ui.text(c, sc.meta.name.trim().take(1).uppercase(), 17f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
-        AppIcons.get(c, sc) { bmp ->
+        AppIcons.get(c, sc, Ui.dp(c, 40)) { bmp ->
             face.removeAllViews()
             face.background = null
             face.addView(ImageView(c).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.CENTER_CROP }, FrameLayout.LayoutParams(-1, -1))

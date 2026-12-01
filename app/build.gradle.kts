@@ -54,4 +54,6 @@ kotlin {
 dependencies {
     // GeckoView, release channel (Firefox 161). Moved up by hand with each Firefox release.
     implementation("org.mozilla.geckoview:geckoview:161.0.20261118180411")
+    // SVG icons (@icon), drawn at the size they are shown.
+    implementation("com.caverock:androidsvg-aar:1.4")
 }
