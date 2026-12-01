@@ -216,7 +216,7 @@ class Sheet(val a: Activity, title: String?) {
      * script's own icon); [danger]: red.
      */
     class Tile(val label: String, val icon: android.graphics.drawable.Drawable?, val danger: Boolean = false,
-               val load: ((android.widget.ImageView) -> Unit)? = null, val go: () -> Unit)
+               val load: ((android.widget.ImageView) -> Unit)? = null, val on: Boolean = false, val go: () -> Unit)
 
     /** Items as a grid, [cols] to a row: rounded tiles, the icon over the name (two lines at most). */
     fun tiles(items: List<Tile>, cols: Int = 4) {
@@ -224,11 +224,12 @@ class Sheet(val a: Activity, title: String?) {
         items.chunked(cols).forEach { line ->
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             line.forEachIndexed { k, it ->
-                val color = if (it.danger) Ui.DANGER else Ui.FG
+                // [on]: a setting that is on (the tile filled with the accent colour, white on it).
+                val color = if (it.on) Ui.CARD else if (it.danger) Ui.DANGER else Ui.FG
                 val tile = LinearLayout(a).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    background = Ui.round(a, Ui.FIELD, 14)
+                    background = Ui.round(a, if (it.on) Ui.ACCENT else Ui.FIELD, 14)
                     clipToOutline = true
                     foreground = Ui.ripple(a)
                     minimumHeight = Ui.dp(a, 68)
@@ -267,6 +268,66 @@ class Sheet(val a: Activity, title: String?) {
         if (sub.isNotBlank()) col.addView(Ui.text(a, sub, 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 12) })
+    }
+
+    /** A row with a switch on its right (Material 3's, one size down); the whole row toggles it. */
+    fun toggle(label: String, on: Boolean, flip: (Boolean) -> Unit): Toggle {
+        val sw = Toggle(a, on)
+        val row = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0)
+            background = Ui.ripple(a)
+            setOnClickListener { sw.set(!sw.on); flip(sw.on) }
+        }
+        row.addView(Ui.text(a, label, 15f, Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(sw, LinearLayout.LayoutParams(Ui.dp(a, 44), Ui.dp(a, 26)))
+        box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 48)))
+        return sw
+    }
+
+    /** Material 3's switch: off, an outlined track with a small grey handle; on, a filled track with a big white one. */
+    class Toggle(c: android.content.Context, var on: Boolean) : View(c) {
+        private var at = if (on) 1f else 0f
+        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val d = c.resources.displayMetrics.density
+
+        fun set(v: Boolean) {
+            if (v == on) return
+            on = v
+            android.animation.ValueAnimator.ofFloat(at, if (v) 1f else 0f).apply {
+                duration = 150
+                addUpdateListener { at = it.animatedValue as Float; invalidate() }
+                start()
+            }
+        }
+
+        private fun mix(x: Int, y: Int, t: Float): Int {
+            val e = android.animation.ArgbEvaluator()
+            return e.evaluate(t, x, y) as Int
+        }
+
+        override fun onDraw(cv: android.graphics.Canvas) {
+            val w = width.toFloat(); val h = height.toFloat()
+            val stroke = 2 * d
+            val r = h / 2
+            val outline = 0xFF79747E.toInt()
+            // Track.
+            p.style = android.graphics.Paint.Style.FILL
+            p.color = mix(0xFFE6E0E9.toInt(), Ui.ACCENT, at)
+            cv.drawRoundRect(0f, 0f, w, h, r, r, p)
+            if (at < 1f) {
+                p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = stroke
+                p.color = mix(outline, Ui.ACCENT, at)
+                cv.drawRoundRect(stroke / 2, stroke / 2, w - stroke / 2, h - stroke / 2, r - stroke / 2, r - stroke / 2, p)
+            }
+            // Handle: 14 off, 20 on; from left to right.
+            p.style = android.graphics.Paint.Style.FILL
+            p.color = mix(outline, Ui.CARD, at)
+            val hr = (7 + 3 * at) * d
+            val cx0 = r; val cx1 = w - r
+            cv.drawCircle(cx0 + (cx1 - cx0) * at, h / 2, hr, p)
+        }
     }
 
     /** A small line in the middle (the version). */

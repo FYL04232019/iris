@@ -457,6 +457,25 @@ class MainActivity : Activity() {
     }
 
     /** ⋯ → 外观: the background, and how the sites are laid out (each applies at once). */
+    /** 隐私: veil everything, or only what is marked private (one or the other, or neither). Stays open. */
+    private fun privacySheet() {
+        val c = this
+        val s = Sheet(c, "隐私")
+        lateinit var all: Sheet.Toggle
+        lateinit var marked: Sheet.Toggle
+        all = s.toggle("全部", Look.veil(c) == Look.VEIL_ALL) { on ->
+            Look.setVeil(c, if (on) Look.VEIL_ALL else Look.VEIL_OFF)
+            if (on) marked.set(false)
+            render()
+        }
+        marked = s.toggle("已选", Look.veil(c) == Look.VEIL_MARKED) { on ->
+            Look.setVeil(c, if (on) Look.VEIL_MARKED else Look.VEIL_OFF)
+            if (on) all.set(false)
+            render()
+        }
+        s.show()
+    }
+
     private fun lookSheet() {
         val c = this
         val s = Sheet(c, "外观")
@@ -529,7 +548,7 @@ class MainActivity : Activity() {
             true
         }
         // 站点排法: four tiles, each a small drawing of the layout.
-        s.label("站点排法")
+        s.label("布局")
         val layouts = listOf(Look.GRID, Look.strips(1), Look.strips(2), Look.strips(3))
         pickTiles(s, listOf("网格", "一列", "两列", "三列").mapIndexed { i, name ->
             name to View(c).apply { setBackgroundColor(Color.WHITE); background = LayoutSketch(c, i) }
@@ -818,15 +837,15 @@ class MainActivity : Activity() {
         val c = this
         Sheet(this, null).apply {
             // 隐私遮挡 first: picked, the sheet goes at once (ready for the screenshot).
-            label("隐私遮挡（截图前打开）")
-            choose(listOf("关", "全部", "标记的"), Look.veil(c), fill = true) { i -> Look.setVeil(c, i); close(); render() }
             fun ic(res: Int) = c.getDrawable(res)
             tiles(listOf(
-                Sheet.Tile("历史", ic(R.drawable.ic_history)) { History.sheet(c) { u -> go(u, Nav.find(u)?.app == true) } },
                 Sheet.Tile("外观", ic(R.drawable.ic_palette)) { lookSheet() },
                 Sheet.Tile("标签", ic(R.drawable.ic_label)) { Tags.manage(c) { render() } },
-                Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
+                Sheet.Tile("历史", ic(R.drawable.ic_history)) { History.sheet(c) { u -> go(u, Nav.find(u)?.app == true) } },
+                // 隐私遮挡 (before a screenshot): filled while it is on.
+                Sheet.Tile("隐私", ic(R.drawable.ic_privacy), on = Look.veil(c) != Look.VEIL_OFF) { privacySheet() },
                 Sheet.Tile("导入", ic(R.drawable.ic_import)) { importNav() },
+                Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
             ))
             foot("Iris " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
         }.show()
