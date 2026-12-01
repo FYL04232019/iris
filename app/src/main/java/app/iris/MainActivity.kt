@@ -544,6 +544,7 @@ class MainActivity : Activity() {
             // 隐私遮挡 first: picked, the sheet goes at once (ready for the screenshot).
             label("隐私遮挡（截图前打开）")
             choose(listOf("关", "全部遮挡", "只遮标记的"), Look.veil(c)) { i -> Look.setVeil(c, i); close(); render() }
+            row("历史") { History.sheet(this@MainActivity) { u -> go(u, Nav.find(u)?.app == true) } }
             row("外观") { lookSheet() }
             row("标签管理") { Tags.manage(this@MainActivity) { render() } }
             row("导出导航") { exportNav() }

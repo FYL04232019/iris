@@ -26,6 +26,14 @@ object Icons {
     private fun file(c: Context, host: String) = File(File(c.filesDir, "icons").apply { mkdirs() }, "$host.png")
     private fun miss(c: Context, host: String) = File(File(c.filesDir, "icons").apply { mkdirs() }, "$host.none")
 
+    /** An icon already kept on the phone, without fetching (lists of many sites, as the history). */
+    fun peek(c: Context, url: String): Bitmap? {
+        val host = host(url)
+        mem[host]?.let { return it }
+        val f = file(c, host)
+        return if (f.exists()) runCatching { BitmapFactory.decodeFile(f.path) }.getOrNull()?.also { mem[host] = it } else null
+    }
+
     fun get(c: Context, url: String, done: (Bitmap?) -> Unit) {
         val host = host(url)
         if (mem.containsKey(host)) { done(mem[host]); return }

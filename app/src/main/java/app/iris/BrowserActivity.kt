@@ -373,7 +373,8 @@ class BrowserActivity : Activity() {
             if (app) row("切到网页模式") { Tabs.setApp(t, false); applyMode(t) }
             else row("切到原生模式") { Tabs.setApp(t, true); applyMode(t) }
             row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, app) }
-            if (Tabs.list.size > 1) row("标签（${Tabs.list.size}）") { tabsSheet() }
+            row("标签（${Tabs.list.size}）") { tabsSheet() }
+            row("历史") { History.sheet(this@BrowserActivity) { u -> Tabs.open(u, Nav.find(u)?.app == true) } }
             row("下载记录") { Downloads.sheet(this@BrowserActivity) }
             row("关闭标签", danger = true) { Tabs.close(t) }
         }
@@ -382,6 +383,10 @@ class BrowserActivity : Activity() {
     /** The open tabs, newest first (✓ the one on screen); tap one to bring it up. */
     private fun tabsSheet() {
         val s = Sheet(this, "标签（${Tabs.list.size}）")
+        // 新标签: back to Iris's home page (the tabs stay); what is opened there is a new tab.
+        s.row("新标签") {
+            startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
         Tabs.list.reversed().forEach { t ->
             val u = urls[t].orEmpty()
             val name = titles[t]?.takeIf { it.isNotBlank() } ?: u.ifBlank { "新标签" }
@@ -459,11 +464,14 @@ class BrowserActivity : Activity() {
             override fun onPageStop(session: GeckoSession, success: Boolean) { if (session === shown) { tintSoon(300); main.postDelayed({ tintSoon(0) }, 2000) } }
             override fun onPageStart(session: GeckoSession, url: String) {
                 urls[session] = url
+                History.visit(this@BrowserActivity, url)
                 if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) else applyMode(session) }
             }
         }
         t.contentDelegate = object : GeckoSession.ContentDelegate {
-            override fun onTitleChange(session: GeckoSession, title: String?) { if (title != null) titles[session] = title }
+            override fun onTitleChange(session: GeckoSession, title: String?) {
+                if (title != null) { titles[session] = title; History.title(this@BrowserActivity, urls[session].orEmpty(), title) }
+            }
             override fun onFirstContentfulPaint(session: GeckoSession) { if (session === shown) tintSoon(0) }
             // window.close() (a login window done): the tab goes, the one that opened it comes back.
             override fun onCloseRequest(session: GeckoSession) { runOnUiThread { Tabs.close(session) } }
