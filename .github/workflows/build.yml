@@ -46,3 +46,17 @@ jobs:
           gh release create "v0.1.${{ github.run_number }}" iris-0.1.${{ github.run_number }}.apk \
             --title "Iris 0.1.${{ github.run_number }}" \
             --notes "下载 APK 安装（要允许安装未知来源应用）。提交：${{ github.sha }}"
+
+      # Only the latest 5 builds are kept (each APK is ~100MB): older releases go, with their tags.
+      # The two leftover branches (wip-home, inspect) go too, if still there.
+      - name: Tidy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate -q '.[] | "\(.created_at) \(.tag_name)"' \
+            | sort -r | tail -n +6 | while read -r _ tag; do
+              gh release delete "$tag" --cleanup-tag --yes || echo "could not delete $tag"
+            done
+          for b in wip-home inspect; do
+            gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$b" 2>/dev/null && echo "deleted branch $b" || true
+          done
