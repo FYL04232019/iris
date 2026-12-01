@@ -263,7 +263,7 @@ object Downloads {
         else s.note("点一条：位置、打开。清除只删记录，不动文件。")
         all.forEach { item ->
             val isGone = item.uri in missing
-            val c = card(a, item, isGone, if (isGone) "已不在" else meta(item))
+            val c = card(a, item, isGone, meta(item))
             c.setOnClickListener {
                 s.close()
                 if (isGone) { gone(a, item); sheet(a) } else itemSheet(a, item) { sheet(a) }

@@ -24,6 +24,8 @@ class Meta(
     val updateURL: String?,
     /** @iris-home: the script has a screen of its own (its tile opens it). */
     val home: Boolean = false,
+    /** @icon (or @iconURL / @defaulticon / @icon64): a data: URL or an address of a PNG/JPEG/WebP. */
+    val icon: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("name", name).put("namespace", namespace).put("version", version).put("description", description)
@@ -66,6 +68,7 @@ class Meta(
                 downloadURL = one["downloadURL"]?.takeIf { it.isNotBlank() },
                 updateURL = one["updateURL"]?.takeIf { it.isNotBlank() },
                 home = "iris-home" in many,
+                icon = listOf("icon", "iconURL", "defaulticon", "icon64", "icon64URL").firstNotNullOfOrNull { k -> one[k]?.trim()?.takeIf { it.isNotEmpty() } },
             )
         }
     }

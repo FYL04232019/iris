@@ -597,6 +597,12 @@ class MainActivity : Activity() {
         return box
     }
 
+    /** Letter tiles of apps with no icon of their own: one colour each, in the order they are listed. */
+    private val APP_COLORS = listOf(
+        0xFF7DD3FF to 0xFF1F7AE0, 0xFFFF8FC8 to 0xFFD6338A, 0xFFFFB03A to 0xFFF0412E, 0xFF3FD9B0 to 0xFF0E9A86,
+        0xFF8FA0FF to 0xFF5B4BE0, 0xFFB8E068 to 0xFF4E9A1E, 0xFFC99063 to 0xFF8A5532, 0xFF8AA0B8 to 0xFF4D6378,
+    ).map { (a, b) -> a.toInt() to b.toInt() }
+
     private fun scriptTile(sc: Script): View {
         val c = this
         val box = LinearLayout(c).apply {
@@ -605,10 +611,22 @@ class MainActivity : Activity() {
             background = Ui.ripple(c)
             alpha = if (sc.enabled) 1f else 0.45f
         }
-        box.addView(Ui.text(c, sc.meta.name.trim().take(1).uppercase(), 17f, Color.WHITE, bold = true).apply {
-            gravity = Gravity.CENTER
-            background = Ui.round(c, Ui.ACCENT, 12)
-        }, LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)))
+        // Its own icon (@icon) when it has one; else its first letter, each app in a colour of its own.
+        val face = FrameLayout(c).apply {
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, Ui.dp(c, 12).toFloat())
+            }
+        }
+        val (top, bottom) = APP_COLORS[Scripts.list.indexOf(sc).coerceAtLeast(0) % APP_COLORS.size]
+        face.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom))
+        face.addView(Ui.text(c, sc.meta.name.trim().take(1).uppercase(), 17f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+        AppIcons.get(c, sc) { bmp ->
+            face.removeAllViews()
+            face.background = null
+            face.addView(ImageView(c).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.CENTER_CROP }, FrameLayout.LayoutParams(-1, -1))
+        }
+        box.addView(face, LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)))
         box.addView(Ui.text(c, sc.meta.name, 12f, textMain()).apply {
             gravity = Gravity.CENTER
             maxLines = 1
