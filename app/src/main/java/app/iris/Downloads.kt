@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
  * the page menu (tap: open).
  */
 object Downloads {
-    class Item(val name: String, val uri: String, val mime: String, val at: Long)
+    class Item(val name: String, val uri: String, val mime: String, val at: Long, val size: Long = -1)
 
     private val pool = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -34,15 +34,29 @@ object Downloads {
 
     fun list(c: Context): List<Item> = runCatching {
         val a = JSONArray(prefs(c).getString("items", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }.map { Item(it.getString("name"), it.getString("uri"), it.optString("mime"), it.optLong("at")) }
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Item(it.getString("name"), it.getString("uri"), it.optString("mime"), it.optLong("at"), it.optLong("size", -1)) }
     }.getOrDefault(emptyList())
 
-    private fun remember(c: Context, item: Item) {
-        val all = (listOf(item) + list(c)).take(KEEP)
+    private fun store(c: Context, all: List<Item>) {
         val a = JSONArray()
-        all.forEach { a.put(JSONObject().put("name", it.name).put("uri", it.uri).put("mime", it.mime).put("at", it.at)) }
+        all.forEach { a.put(JSONObject().put("name", it.name).put("uri", it.uri).put("mime", it.mime).put("at", it.at).put("size", it.size)) }
         prefs(c).edit().putString("items", a.toString()).apply()
     }
+
+    private fun remember(c: Context, item: Item) = store(c, (listOf(item) + list(c)).take(KEEP))
+
+    /** Only the record: the file stays where it is. */
+    private fun forget(c: Context, items: Collection<Item>) {
+        val gone = items.map { it.uri }.toSet()
+        store(c, list(c).filter { it.uri !in gone })
+    }
+
+    /** Is the file still there (not deleted, not moved away)? */
+    private fun exists(c: Context, item: Item): Boolean = runCatching {
+        val u = Uri.parse(item.uri)
+        if (u.scheme == "file") File(u.path ?: return false).exists()
+        else c.contentResolver.query(u, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() } ?: false
+    }.getOrDefault(false)
 
     private fun header(r: WebResponse, name: String) = r.headers.entries.firstOrNull { it.key.equals(name, true) }?.value
 
@@ -105,8 +119,8 @@ object Downloads {
         panel.box.addView(bar, android.widget.LinearLayout.LayoutParams(-1, Ui.dp(a, 16)).apply { topMargin = Ui.dp(a, 8) })
         val got = Ui.text(a, "", 12f, Ui.MUTED)
         panel.box.addView(got, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 4) })
-        // Closing the panel (pulled down) leaves it running; 取消下载 stops it.
-        panel.buttons("取消下载" to { stop = true; true }, "隐藏" to { true })
+        // Closing the panel (pulled down) leaves it running (its 已下载 panel comes up when done); 取消 stops it.
+        panel.buttons("取消" to { stop = true; true }, "隐藏" to { true })
         panel.show()
         var last = 0L
         pool.execute {
@@ -127,7 +141,7 @@ object Downloads {
                 panel.close()
                 out.onSuccess { item ->
                     remember(app, item)
-                    if (!a.isFinishing && !a.isDestroyed) doneBar(a, item) else Toast.makeText(app, "已下载到「下载」：${item.name}", Toast.LENGTH_LONG).show()
+                    if (!a.isFinishing && !a.isDestroyed) itemSheet(a, item, fresh = true) else Toast.makeText(app, "已下载到「下载」：${item.name}", Toast.LENGTH_LONG).show()
                 }.onFailure {
                     if (stop) Toast.makeText(app, "已取消下载", Toast.LENGTH_SHORT).show()
                     else Toast.makeText(app, "下载失败：${it.message}", Toast.LENGTH_LONG).show()
@@ -136,49 +150,7 @@ object Downloads {
         }
     }
 
-    /** At the bottom for a few seconds: 已下载 name · 打开. */
-    private fun doneBar(a: Activity, item: Item) {
-        val root = a.window.decorView as? android.view.ViewGroup ?: return
-        val c = a
-        val bar = android.widget.LinearLayout(c).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            isBaselineAligned = false
-            background = Ui.round(c, 0xF0303038.toInt(), 14)
-            elevation = Ui.dp(c, 6).toFloat()
-            setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 8), 0)
-        }
-        bar.addView(Ui.text(c, "已下载：" + item.name, 14f, android.graphics.Color.WHITE).apply {
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-        }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
-        lateinit var gone: () -> Unit
-        bar.addView(Ui.text(c, "打开", 14f, 0xFF8FD3FF.toInt(), bold = true).apply {
-            gravity = android.view.Gravity.CENTER
-            setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 12), 0)
-            background = Ui.ripple(c)
-            setOnClickListener { gone(); open(a, item) }
-        }, android.widget.LinearLayout.LayoutParams(-2, Ui.dp(c, 40)))
-        val navBottom = if (Build.VERSION.SDK_INT >= 30)
-            root.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars())?.bottom ?: 0
-        else @Suppress("DEPRECATION") (root.rootWindowInsets?.systemWindowInsetBottom ?: 0)
-        val lp = android.widget.FrameLayout.LayoutParams(-1, Ui.dp(c, 52), android.view.Gravity.BOTTOM).apply {
-            leftMargin = Ui.dp(c, 12); rightMargin = Ui.dp(c, 12); bottomMargin = navBottom + Ui.dp(c, 12)
-        }
-        bar.alpha = 0f
-        bar.translationY = Ui.dp(c, 24).toFloat()
-        root.addView(bar, lp)
-        bar.animate().alpha(1f).translationY(0f).setDuration(180).start()
-        var removed = false
-        gone = {
-            if (!removed) {
-                removed = true
-                bar.animate().alpha(0f).translationY(Ui.dp(c, 24).toFloat()).setDuration(160).withEndAction { root.removeView(bar) }.start()
-            }
-        }
-        main.postDelayed({ gone() }, 6000)
-    }
-
-    private fun copy(body: java.io.InputStream, to: java.io.OutputStream, stopped: () -> Boolean, progress: (Long) -> Unit) {
+    private fun copy(body: java.io.InputStream, to: java.io.OutputStream, stopped: () -> Boolean, progress: (Long) -> Unit): Long {
         val buf = ByteArray(64 * 1024)
         var n = 0L
         while (true) {
@@ -190,6 +162,7 @@ object Downloads {
             progress(n)
         }
         progress(n)
+        return n
     }
 
     private fun write(c: Context, name: String, mime: String, body: java.io.InputStream, stopped: () -> Boolean, progress: (Long) -> Unit): Item {
@@ -200,41 +173,134 @@ object Downloads {
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val r = c.contentResolver
+            var n = -1L
             val uri = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("无法创建文件")
             try {
-                r.openOutputStream(uri)!!.use { copy(body, it, stopped, progress) }
+                n = r.openOutputStream(uri)!!.use { copy(body, it, stopped, progress) }
             } catch (e: Exception) {
                 r.delete(uri, null, null); throw e
             }
             r.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
             // The name the system kept (it adds " (1)" when the name was taken).
             val kept = r.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-            return Item(kept ?: name, uri.toString(), mime, System.currentTimeMillis())
+            return Item(kept ?: name, uri.toString(), mime, System.currentTimeMillis(), n)
         }
         // Android 8–9: the app's own 下载 folder (Android/data/app.iris/files/Download).
         val dir = c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: error("没有存储")
         var f = File(dir, name)
         var i = 1
         while (f.exists()) { f = File(dir, name.substringBeforeLast('.') + " ($i)" + (if ('.' in name) "." + name.substringAfterLast('.') else "")); i++ }
-        try { f.outputStream().use { copy(body, it, stopped, progress) } } catch (e: Exception) { f.delete(); throw e }
-        return Item(f.name, Uri.fromFile(f).toString(), mime, System.currentTimeMillis())
+        val n = try { f.outputStream().use { copy(body, it, stopped, progress) } } catch (e: Exception) { f.delete(); throw e }
+        return Item(f.name, Uri.fromFile(f).toString(), mime, System.currentTimeMillis(), n)
     }
 
     fun open(a: Activity, item: Item) {
+        if (!exists(a, item)) { gone(a, item); return }
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(item.uri), item.mime.ifBlank { "*/*" })
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         runCatching { a.startActivity(Intent.createChooser(i, item.name)) }
             .onFailure { Toast.makeText(a, "没有能打开它的应用", Toast.LENGTH_SHORT).show() }
     }
 
-    /** 下载记录: the last ones, newest first; tap one to open it. */
+    /** The phone's 下载 folder (Android lets apps open the folder, not pick out one file in it). */
+    private fun folder(a: Activity) {
+        runCatching { a.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { Toast.makeText(a, "打不开「下载」文件夹", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun gone(a: Activity, item: Item) {
+        forget(a, listOf(item))
+        Toast.makeText(a, "文件已不在，已清除这条记录", Toast.LENGTH_SHORT).show()
+    }
+
+    private val fmt get() = java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA)
+
+    /** A file's card: its icon, its whole name, size · time; [gone]: greyed, 已不在. */
+    private fun card(a: Activity, item: Item, missing: Boolean, line2: String): android.widget.LinearLayout {
+        val row = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
+            setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10))
+            background = Ui.round(a, Ui.CARD, 14)
+            if (missing) alpha = 0.5f
+        }
+        row.addView(android.widget.ImageView(a).apply {
+            background = Ui.round(a, Ui.FIELD, 10)
+            setImageDrawable(FileIcon(Ui.ACCENT, Ui.dp(a, 2).toFloat()))
+            val p = Ui.dp(a, 10)
+            setPadding(p, p, p, p)
+        }, android.widget.LinearLayout.LayoutParams(Ui.dp(a, 40), Ui.dp(a, 40)))
+        val col = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        col.addView(Ui.text(a, item.name, 14f, Ui.FG))
+        col.addView(Ui.text(a, line2, 12f, Ui.MUTED), android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = Ui.dp(a, 2) })
+        row.addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(a, 12) })
+        return row
+    }
+
+    private fun meta(item: Item) = listOfNotNull(item.size.takeIf { it >= 0 }?.let { size(it) }, fmt.format(java.util.Date(item.at))).joinToString(" · ")
+
+    /** One file: 已下载 when just done, else from 下载记录. 位置 · 打开 · 完成; 清除: its record only. */
+    fun itemSheet(a: Activity, item: Item, fresh: Boolean = false, back: (() -> Unit)? = null) {
+        if (!fresh && !exists(a, item)) { gone(a, item); back?.invoke(); return }
+        val s = Sheet(a, if (fresh) "已下载" else "下载的文件")
+        s.box.addView(card(a, item, false, meta(item) + " · 已存到「下载」"), android.widget.LinearLayout.LayoutParams(-1, -2))
+        s.buttons(
+            "位置" to { folder(a); true },
+            "打开" to { open(a, item); true },
+            "完成" to { true },
+            left = "清除" to { forget(a, listOf(item)); back?.invoke() },
+        )
+        s.show()
+    }
+
+    /** 下载记录: newest first; files no longer there greyed (tap: its record goes). 清除: all of those. */
     fun sheet(a: Activity) {
         val all = list(a)
+        val missing = all.filter { !exists(a, it) }.map { it.uri }.toSet()
         val s = Sheet(a, "下载记录")
         if (all.isEmpty()) s.note("还没有下载过文件。")
-        else s.note("文件在手机的「下载」文件夹里。点一个打开。")
-        val fmt = java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA)
-        all.forEach { item -> s.row(item.name + "　" + fmt.format(java.util.Date(item.at))) { open(a, item) }.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE } }
+        else s.note("点一条：位置、打开。清除只删记录，不动文件。")
+        all.forEach { item ->
+            val isGone = item.uri in missing
+            val c = card(a, item, isGone, if (isGone) "已不在" else meta(item))
+            c.setOnClickListener {
+                s.close()
+                if (isGone) { gone(a, item); sheet(a) } else itemSheet(a, item) { sheet(a) }
+            }
+            s.box.addView(c, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
+        }
+        if (missing.isNotEmpty()) s.buttons("清除" to {
+            forget(a, all.filter { it.uri in missing })
+            Toast.makeText(a, "已清除 ${missing.size} 条已不在的记录", Toast.LENGTH_SHORT).show()
+            true
+        })
         s.show()
+    }
+
+    /** A page with its corner folded (outline). */
+    private class FileIcon(color: Int, stroke: Float) : android.graphics.drawable.Drawable() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color; style = android.graphics.Paint.Style.STROKE; strokeWidth = stroke
+            strokeJoin = android.graphics.Paint.Join.ROUND; strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        override fun draw(c: android.graphics.Canvas) {
+            val b = bounds
+            val k = minOf(b.width(), b.height()) / 24f
+            val x0 = b.left + (b.width() - 24 * k) / 2; val y0 = b.top + (b.height() - 24 * k) / 2
+            fun X(v: Float) = x0 + v * k
+            fun Y(v: Float) = y0 + v * k
+            val p = android.graphics.Path().apply {
+                moveTo(X(6f), Y(2f)); lineTo(X(14f), Y(2f)); lineTo(X(19f), Y(7f)); lineTo(X(19f), Y(20f))
+                quadTo(X(19f), Y(22f), X(17f), Y(22f)); lineTo(X(6f), Y(22f)); quadTo(X(4f), Y(22f), X(4f), Y(20f))
+                lineTo(X(4f), Y(4f)); quadTo(X(4f), Y(2f), X(6f), Y(2f)); close()
+                moveTo(X(14f), Y(2f)); lineTo(X(14f), Y(7f)); lineTo(X(19f), Y(7f))
+            }
+            c.drawPath(p, paint)
+        }
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
 }
