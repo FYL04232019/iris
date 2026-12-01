@@ -697,9 +697,13 @@ class PageSlide(
                     val up = e.actionMasked == MotionEvent.ACTION_UP
                     when (mode) {
                         1 -> {
-                            // Thrown: it runs on a little before it settles.
-                            val to = Math.round(pos - vx * 0.25f / step()).coerceIn(0, cards.size - 1).toFloat()
-                            animate(pos, to, 260) { pos = it; place() }
+                            // Thrown: it runs on a little before it settles. Dragged a fifth of the
+                            // screen's width or more: at least on to the next card that way.
+                            var to = Math.round(pos - vx * 0.25f / step())
+                            val from = Math.round(pos0)
+                            val dx = e.x - x0
+                            if (to == from && Math.abs(dx) >= w() / 5) to = from - Math.signum(dx).toInt()
+                            animate(pos, to.coerceIn(0, cards.size - 1).toFloat(), 260) { pos = it; place() }
                         }
                         2 -> {
                             val c = cards[card]
