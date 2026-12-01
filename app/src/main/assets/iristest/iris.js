@@ -14,6 +14,32 @@
   // page opened at, not a zoom the user pinches to (that would shift the page as they zoom).
   let fit = 1;
   const room = () => top / fit;
+  // DEBUG (temporary, to be removed): what app mode's room is made of, shown at the page's bottom.
+  const dbg = { log: [], fixes: 0 };
+  let dbgBox = null;
+  const dbgShow = () => {
+    if (!top || !document.body) return;
+    if (!dbgBox) {
+      dbgBox = document.createElement('div');
+      dbgBox.style.cssText = 'position:fixed!important;left:4px!important;bottom:120px!important;z-index:2147483647!important;' +
+        'background:rgba(0,0,0,.78)!important;color:#fff!important;font:11px/1.35 monospace!important;padding:6px 8px!important;' +
+        'border-radius:6px!important;max-width:92vw!important;white-space:pre-wrap!important;pointer-events:none!important';
+    }
+    let env = '?';
+    try {
+      const pr = document.createElement('div');
+      pr.style.cssText = 'position:absolute;visibility:hidden;padding-top:env(safe-area-inset-top,0px)';
+      document.body.appendChild(pr); env = getComputedStyle(pr).paddingTop; pr.remove();
+    } catch (e) {}
+    const vv = window.visualViewport;
+    dbgBox.textContent = 'top=' + top + ' fit=' + fit.toFixed(3) + ' room=' + room().toFixed(1) +
+      '\nscale=' + (vv ? vv.scale.toFixed(3) : '-') + ' innerW=' + innerWidth + ' dpr=' + devicePixelRatio +
+      '\nsafe-area-top=' + env + ' scrollY=' + Math.round(scrollY) + ' fixes=' + dbg.fixes +
+      '\nhandZoomed=' + (typeof handZoomed === 'undefined' ? '-' : handZoomed) + ' ready=' + document.readyState +
+      '\n' + dbg.log.slice(-6).join('\n');
+    if (!dbgBox.isConnected) document.documentElement.appendChild(dbgBox);
+  };
+  const dbgName = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : '');
   const measure = () => {
     const k = window.visualViewport && visualViewport.scale > 0 ? visualViewport.scale : 1;
     if (Math.abs(k - fit) > 0.02) { fit = k; return true; }
@@ -125,6 +151,8 @@
   // Bars pinned to the top (fixed, or sticky once stuck): whatever sits in the status bar's strip.
   const fix = () => {
     if (!top || !document.body) return;
+    dbg.fixes++;
+    setTimeout(dbgShow, 0);
     const y = Math.max(1, room() / 2);
     for (const fx of [0.08, 0.5, 0.92]) {
       for (let el of document.elementsFromPoint(innerWidth * fx, y)) {
@@ -135,6 +163,7 @@
           if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
           moved.set(el, [el.style.getPropertyValue('top'), el.style.getPropertyPriority('top')]);
           el.style.setProperty('top', ((parseFloat(cs.top) || 0) + room()) + 'px', 'important');
+          dbg.log.push('moved ' + dbgName(el) + ' ' + cs.position + ' top ' + cs.top + '→' + el.style.top);
         }
       }
     }
@@ -145,6 +174,7 @@
 
   const apply = (on, px) => {
     const next = on ? Math.round(px / (window.devicePixelRatio || 1)) : 0;
+    dbg.log.push('apply on=' + on + ' px=' + px + ' @' + document.readyState);
     if (next !== top) { restore(); top = next; }
     css();
     fix();
@@ -219,7 +249,11 @@
 
   // <head> may not exist yet at the very start: put the style back once it does.
   // The zoom is known once the page is laid out, and again after a turn of the phone.
-  const refit = () => { if (measure()) { restore(); css(); fix(); } };
+  const refit = () => {
+    const was = fit;
+    if (measure()) { dbg.log.push('refit ' + was.toFixed(3) + '→' + fit.toFixed(3) + ' @' + document.readyState); restore(); css(); fix(); }
+    setTimeout(dbgShow, 0);
+  };
   document.addEventListener('DOMContentLoaded', () => { refit(); css(); fix(); }, { once: true });
   addEventListener('load', () => { refit(); fix(); frost(); }, { once: true });
   addEventListener('orientationchange', () => setTimeout(refit, 300));
