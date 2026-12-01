@@ -243,7 +243,9 @@ class Sheet(val a: Activity, title: String?) {
                 tile.addView(Ui.text(a, it.label, 12f, color).apply {
                     gravity = Gravity.CENTER; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                 }, LinearLayout.LayoutParams(-1, -2))
-                row.addView(tile, LinearLayout.LayoutParams(0, -1, 1f).apply { if (k > 0) leftMargin = gap })
+                // As tall as its contents (not match_parent: in a row also holding the empty fillers of a short
+                // last row, Android then gives the whole row no height, and the row vanished).
+                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { if (k > 0) leftMargin = gap })
             }
             repeat(cols - line.size) { row.addView(View(a), LinearLayout.LayoutParams(0, 0, 1f).apply { leftMargin = gap }) }
             box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = gap })
