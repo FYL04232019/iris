@@ -139,24 +139,14 @@ class MainActivity : Activity() {
             col.setPadding(col.paddingLeft, col.paddingTop, col.paddingRight, Ui.dp(c, 88) + space)
             fab.requestApplyInsets()
         }
+        // The pages as cards (swipe along the bottom): this page (left of every tab), then every tab;
+        // on a new tab, that tab is the card on screen.
         slide = PageSlide(this, outer, toolbar,
-            leftOf = {
-                if (homeTab() == null) null
-                else Tabs.list.getOrNull(Tabs.index - 1)?.let { Thumbs.view(this, it) } ?: Thumbs.home(this)
-            },
-            rightOf = {
-                val next = if (homeTab() == null) Tabs.list.firstOrNull() else Tabs.list.getOrNull(Tabs.index + 1)
-                next?.let { Thumbs.view(this, it) }
-            },
-            toLeft = {
-                val prev = Tabs.list.getOrNull(Tabs.index - 1)
-                if (prev != null) goTo(prev) else { Tabs.atHome = true; paintTabs() }
-            },
-            toRight = {
-                val next = if (homeTab() == null) Tabs.list.firstOrNull() else Tabs.list.getOrNull(Tabs.index + 1)
-                next?.let { goTo(it) }
-            },
+            pages = { listOf<org.mozilla.geckoview.GeckoSession?>(null) + Tabs.list },
+            here = { if (homeTab() == null) 0 else Tabs.index + 1 },
+            go = { s -> if (s == null) { Tabs.atHome = true; paintTabs() } else goTo(s) },
             before = { snapHome() },
+            after = { paintTabs() },
         )
         edge = BottomEdge(this, toolbar, slide)
         applyLook()
@@ -206,6 +196,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         snapHome()
+        slide.clear()
     }
 
     /** This page's picture: for swiping over to it, and for new tabs in the tab list. */
@@ -224,6 +215,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (grid.open) { grid.close(); return }
+        if (slide.back()) return
         // On a new tab: back closes it (as on any tab at its start); its neighbour comes up.
         val t = homeTab()
         if (t != null) {

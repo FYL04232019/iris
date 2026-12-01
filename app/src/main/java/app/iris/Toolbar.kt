@@ -267,6 +267,8 @@ class Centered(private val d: Drawable, private val size: Int) : Drawable() {
  */
 class BottomEdge(private val a: Activity, private val bar: BottomBar, private val slide: Slide?) {
     interface Slide {
+        /** Open (the cards are up and take every touch): the bottom edge is not watched. */
+        fun busy(): Boolean
         fun start()
         fun move(dx: Float)
         /** [vx]: the finger's speed when let go, px/s. */
@@ -309,6 +311,7 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
                 tracker?.recycle(); tracker = VelocityTracker.obtain()
                 tracker?.addMovement(e)
                 x0 = e.rawX; y0 = e.rawY
+                if (slide?.busy() == true) { mode = Mode.NONE; return false }
                 // Under a sheet or the tab list: not ours.
                 if (covered()) { mode = Mode.NONE; return false }
                 onBar = bar.near(e)
@@ -419,74 +422,132 @@ class TapAway(private val a: Activity) {
 }
 
 /**
- * Swiping the page left or right (from the bottom): the page floats up as a card (80%, rounded,
- * a shadow under it), its neighbour's picture a card beside it, a gap between; the cards follow the
- * finger. Let go past a third of the width (or flung): the neighbour comes to the middle and grows
- * back to the full screen; else the page goes back and grows back. With no neighbour on that side it
- * gives a little and comes back. [leftOf]/[rightOf]: the neighbours' pictures (null: none);
- * [toLeft]/[toRight]: going over (the picture stays over the screen a moment, hiding the change).
+ * The pages as cards, as Android's recent apps: a swipe left or right along the bottom floats the
+ * page up as a card (60%, rounded, a shadow, 16dp between cards; the home page is the first card,
+ * then the tabs in their order), the cards following the finger.
+ * - Flung: straight over to the next or previous page (no stop at the cards).
+ * - Let go slower: the cards stay up. Then: left or right moves through them (they settle with one
+ *   in the middle); a tap on one opens it; one swiped up closes that tab (not the home page); a tap
+ *   beside them, or back, goes back to the page the swipe began on.
  *
- * The page itself is scaled as it is, live; the cards' rounding, the gap and the shadows are painted
- * over it (a frame with card-shaped holes): GeckoView's page would not be clipped round otherwise.
+ * The page on screen is scaled as it is, live, while the finger first moves; once the cards stay
+ * up it is shown by its last picture. The rounding, the gaps and the shadows are painted over the
+ * cards (a frame with card-shaped holes): GeckoView's page would not be clipped round otherwise.
  */
 class PageSlide(
     private val a: Activity,
     private val content: View,
     private val bar: BottomBar,
-    private val leftOf: () -> View?,
-    private val rightOf: () -> View?,
-    private val toLeft: () -> Unit,
-    private val toRight: () -> Unit,
+    /** The pages: null is the home page (left of every tab), then each tab. */
+    private val pages: () -> List<org.mozilla.geckoview.GeckoSession?>,
+    /** Which of [pages] is on screen. */
+    private val here: () -> Int,
+    /** Go to that page (one of [pages]). */
+    private val go: (org.mozilla.geckoview.GeckoSession?) -> Unit,
+    /** Before the page floats up (its picture is taken). */
     private val before: () -> Unit = {},
+    /** After the cards are gone (whatever was held back while they were up is done now). */
+    private val after: () -> Unit = {},
 ) : BottomEdge.Slide {
-    private var left: View? = null
-    private var right: View? = null
-    private var frame: Frame? = null
-    /** Where the middle card is (px from the middle), and how far floated up (0: full screen, 1: a card). */
-    private var at = 0f
+    private inner class Card(val session: org.mozilla.geckoview.GeckoSession?, var view: View?) {
+        var label: View? = null
+        /** Up (negative) while being swiped away; extra left/right while the others close a gap. */
+        var dy = 0f
+        var shift = 0f
+    }
+
+    private var cards = mutableListOf<Card>()
+    /** The card the swipe began on (-1: closed meanwhile). */
+    private var origin = 0
+    /** Which card is in the middle (fractional while moving). */
+    private var pos = 0f
+    /** 0: full screen, 1: cards. */
     private var lift = 0f
+    /** The page itself is the origin card (while the finger first moves); else its picture is. */
+    private var live = true
+    private var open = false
+    private var frame: Frame? = null
+    private var touch: View? = null
     private var anim: android.animation.ValueAnimator? = null
     private val decor get() = a.window.decorView as ViewGroup
     private fun w() = decor.width.toFloat().coerceAtLeast(1f)
     private fun h() = decor.height.toFloat().coerceAtLeast(1f)
-    private val small = 0.8f
-    private val gap = Ui.dp(a, 14).toFloat()
+    private val small = 0.6f
+    private val gap = Ui.dp(a, 16).toFloat()
     private val radius = Ui.dp(a, 18).toFloat()
+
+    override fun busy() = open
 
     private fun scale() = 1f - (1f - small) * lift
     /** From one card's middle to the next's. */
     private fun step() = w() * scale() + gap * lift
+    private fun xOf(k: Int) = (k - pos) * step() + cards[k].shift
 
-    private fun put(v: View?): View? {
-        v ?: return null
-        decor.addView(v, decor.indexOfChild(bar.view).coerceAtLeast(0), FrameLayout.LayoutParams(-1, -1))
-        return v
-    }
+    /** Under everything that is the app's own (the toolbar, sheets): just below the toolbar. */
+    private fun add(v: View) = decor.addView(v, decor.indexOfChild(bar.view).coerceAtLeast(0), FrameLayout.LayoutParams(-1, -1))
+
+    private fun picture(s: org.mozilla.geckoview.GeckoSession?): View = if (s == null) Thumbs.home(a) else Thumbs.view(a, s)
 
     override fun start() {
-        before()
         clear()
-        left = put(leftOf())
-        right = put(rightOf())
-        frame = Frame().also { decor.addView(it, decor.indexOfChild(bar.view).coerceAtLeast(0), FrameLayout.LayoutParams(-1, -1)) }
-        at = 0f
+        before()
+        val list = pages()
+        origin = here().coerceIn(0, list.size - 1)
+        pos = origin.toFloat()
+        live = true
+        cards = list.mapIndexed { k, s -> Card(s, if (k == origin) null else picture(s).also { add(it) }) }.toMutableList()
+        frame = Frame().also { add(it) }
+        cards.forEach { c -> c.label = label(c.session).also { add(it) } }
+        open = false
         animate(lift, 1f, 150) { lift = it; place() }
+    }
+
+    private fun label(s: org.mozilla.geckoview.GeckoSession?): View = LinearLayout(a).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val u = s?.let { Tabs.urls[it] }.orEmpty()
+        val icon = if (u.startsWith("http")) Icons.peek(a, u) else null
+        if (icon != null) addView(android.widget.ImageView(a).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(Ui.dp(a, 18), Ui.dp(a, 18)).apply { rightMargin = Ui.dp(a, 6) })
+        val name = when {
+            s == null -> "首页"
+            Tabs.isHome(s) -> "新标签页"
+            else -> Tabs.titles[s]?.takeIf { it.isNotBlank() } ?: (if (u.startsWith("http")) Icons.host(u) else u.ifBlank { "新标签页" })
+        }
+        addView(Ui.text(a, name, 13f, Ui.FG, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+        alpha = 0f
     }
 
     private fun place() {
         val sc = scale()
-        listOf(content to at, left to at - step(), right to at + step()).forEach { (v, x) ->
-            v ?: return@forEach
-            v.pivotX = w() / 2; v.pivotY = h() / 2
-            v.scaleX = sc; v.scaleY = sc
-            v.translationX = x
+        val cw = w() * sc; val ch = h() * sc
+        val top = (h() - ch) / 2
+        cards.forEachIndexed { k, c ->
+            val x = xOf(k)
+            val near = Math.abs(x) < w() * 1.2f
+            val v = if (k == origin && live) content else c.view
+            v?.let {
+                it.pivotX = w() / 2; it.pivotY = h() / 2
+                it.scaleX = sc; it.scaleY = sc
+                it.translationX = x
+                it.translationY = c.dy
+                if (it !== content) it.visibility = if (near) View.VISIBLE else View.INVISIBLE
+            }
+            c.label?.let { l ->
+                val lp = l.layoutParams as FrameLayout.LayoutParams
+                if (lp.width != cw.toInt() || lp.height != Ui.dp(a, 24)) { lp.width = cw.toInt(); lp.height = Ui.dp(a, 24); l.layoutParams = lp }
+                l.translationX = (w() - cw) / 2 + x
+                l.translationY = top - Ui.dp(a, 32) + c.dy
+                l.alpha = lift * lift
+                l.visibility = if (near) View.VISIBLE else View.INVISIBLE
+            }
         }
         frame?.invalidate()
     }
 
     override fun move(dx: Float) {
-        val free = (dx > 0 && left == null) || (dx < 0 && right == null)
-        at = if (free) dx / 4 else dx
+        val n = cards.size
+        val free = (dx > 0 && origin == 0) || (dx < 0 && origin == n - 1)
+        pos = origin - (if (free) dx / 4 else dx) / step()
         place()
     }
 
@@ -506,40 +567,179 @@ class PageSlide(
     }
 
     override fun end(dx: Float, vx: Float) {
-        val fling = Ui.dp(a, 600)
-        val dir = when {
-            dx > 0 && left != null && (dx > w() / 3 || vx > fling) -> 1
-            dx < 0 && right != null && (-dx > w() / 3 || vx < -fling) -> -1
-            else -> 0
+        val fling = Ui.dp(a, 1000)
+        val target = when {
+            vx > fling && dx > 0 && origin > 0 -> origin - 1
+            vx < -fling && dx < 0 && origin < cards.size - 1 -> origin + 1
+            else -> -1
         }
-        val target = dir * step()
-        animate(at, target, 200, end = {
-            // Then the card in the middle grows back to the full screen.
-            animate(lift, 0f, 160, end = { finish(dir) }) { lift = it; at = dir * step(); place() }
-        }) { at = it; place() }
+        if (target >= 0) { openCard(target); return }
+        // Slower: the cards stay up.
+        settle()
     }
 
-    private fun finish(dir: Int) {
-        if (dir == 0) { clear(); return }
-        val cover = if (dir > 0) left else right
-        if (dir > 0) toLeft() else toRight()
-        (if (dir > 0) right else left)?.let { decor.removeView(it) }
-        frame?.let { decor.removeView(it) }
-        frame = null; left = null; right = null
+    /** The cards stay up: the page gives way to its picture, and the cards take the touches. */
+    private fun settle() {
+        open = true
+        bar.view.visibility = View.INVISIBLE
+        if (live && origin in cards.indices) {
+            val c = cards[origin]
+            c.view = picture(c.session).also { decor.addView(it, decor.indexOfChild(frame).coerceAtLeast(0), FrameLayout.LayoutParams(-1, -1)) }
+            live = false
+            reset(content)
+            content.visibility = View.INVISIBLE
+        }
+        touch = Touch().also { decor.addView(it, decor.indexOfChild(bar.view).coerceAtLeast(0), FrameLayout.LayoutParams(-1, -1)) }
+        val to = Math.round(pos).coerceIn(0, cards.size - 1).toFloat()
+        animate(pos, to, 220) { pos = it; place() }
+        if (lift < 1f) { val from = lift; animate(from, 1f, 150) { lift = it; place() } }
+    }
+
+    /** Opens card [k]: to the middle, grows to the full screen, then that page is shown. */
+    private fun openCard(k: Int) {
+        val target = cards.getOrNull(k) ?: return
+        val from = pos
+        animate(from, k.toFloat(), 180, end = {
+            animate(lift, 0f, 170, end = { finish(target) }) { lift = it; place() }
+        }) { pos = it; place() }
+    }
+
+    private fun finish(target: Card) {
+        val cover = if (live && cards.indexOf(target) == origin) null else target.view
+        open = false
+        // Off the screen: everything but the opened card's picture (it covers the change a moment).
+        cards.forEach { c ->
+            if (c !== target) c.view?.let { decor.removeView(it) }
+            c.label?.let { decor.removeView(it) }
+        }
+        listOfNotNull(frame, touch).forEach { decor.removeView(it) }
+        frame = null; touch = null
         reset(content)
-        cover?.let { reset(it) }
-        cover?.animate()?.alpha(0f)?.setStartDelay(260)?.setDuration(160)?.withEndAction { decor.removeView(cover) }?.start()
+        content.visibility = View.VISIBLE
+        bar.view.visibility = View.VISIBLE
+        val same = live && cards.indexOf(target) == origin
+        cards.clear()
+        if (!same) go(target.session)
+        after()
+        cover?.let { v ->
+            reset(v)
+            v.animate().alpha(0f).setStartDelay(260).setDuration(160).withEndAction { decor.removeView(v) }.start()
+        }
     }
 
-    private fun reset(v: View) { v.scaleX = 1f; v.scaleY = 1f; v.translationX = 0f }
+    private fun reset(v: View) { v.scaleX = 1f; v.scaleY = 1f; v.translationX = 0f; v.translationY = 0f }
 
-    /** Back to plain (leaving the screen mid-swipe, too). */
+    /** Back (or a tap beside the cards): to the page the swipe began on. */
+    fun back(): Boolean {
+        if (!open) return false
+        openCard(if (origin >= 0) origin else Math.round(pos).coerceIn(0, cards.size - 1))
+        return true
+    }
+
+    /** Swiped up: the tab goes (the home page cannot); the cards after it close the gap. */
+    private fun closeCard(k: Int) {
+        val c = cards.getOrNull(k) ?: return
+        val s = c.session ?: return
+        animate(c.dy, -h(), 160, end = {
+            c.view?.let { decor.removeView(it) }
+            c.label?.let { decor.removeView(it) }
+            cards.removeAt(k)
+            if (origin == k) origin = -1 else if (origin > k) origin--
+            // The ones after it were one card further right: they slide in.
+            for (j in k until cards.size) cards[j].shift = step()
+            if (k >= cards.size && pos > 0) pos -= 1f.coerceAtMost(pos)
+            Tabs.close(s)
+            animate(step(), 0f, 200) { v -> for (j in k until cards.size) cards[j].shift = v; place() }
+        }) { c.dy = it; place() }
+    }
+
+    /** Leaving the screen with the cards up: back to plain. */
     fun clear() {
         anim?.cancel(); anim = null
-        lift = 0f; at = 0f
+        cards.forEach { c -> c.view?.let { decor.removeView(it) }; c.label?.let { decor.removeView(it) } }
+        cards.clear()
+        listOfNotNull(frame, touch).forEach { decor.removeView(it) }
+        frame = null; touch = null
+        lift = 0f; live = true
         reset(content)
-        listOfNotNull(left, right, frame).forEach { decor.removeView(it) }
-        left = null; right = null; frame = null
+        content.visibility = View.VISIBLE
+        if (open) { open = false; bar.view.visibility = View.VISIBLE; after() }
+    }
+
+    /** The cards' touches while they stay up. */
+    private inner class Touch : View(a) {
+        private var x0 = 0f
+        private var y0 = 0f
+        private var pos0 = 0f
+        private var mode = 0   // 0: undecided, 1: left/right, 2: up (closing [card])
+        private var card = -1
+        private var tracker: VelocityTracker? = null
+        private val slop = ViewConfiguration.get(a).scaledTouchSlop
+
+        init { isClickable = true }
+
+        /** The card under (x, y), or -1. */
+        private fun hit(x: Float, y: Float): Int {
+            val sc = scale(); val cw = w() * sc; val ch = h() * sc
+            val top = (h() - ch) / 2
+            if (y < top - Ui.dp(a, 32) || y > top + ch) return -1
+            cards.indices.forEach { k ->
+                val l = (w() - cw) / 2 + xOf(k)
+                if (x >= l && x <= l + cw) return k
+            }
+            return -1
+        }
+
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            tracker?.addMovement(e)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    anim?.cancel()
+                    tracker?.recycle(); tracker = VelocityTracker.obtain().also { it.addMovement(e) }
+                    x0 = e.x; y0 = e.y; pos0 = pos; mode = 0
+                    card = hit(e.x, e.y)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.x - x0; val dy = e.y - y0
+                    if (mode == 0) {
+                        if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) mode = 1
+                        else if (dy < -slop && Math.abs(dy) > Math.abs(dx) && card >= 0 && cards[card].session != null) mode = 2
+                    }
+                    when (mode) {
+                        1 -> {
+                            val raw = pos0 - dx / step()
+                            val max = (cards.size - 1).toFloat()
+                            // Past either end it gives a little.
+                            pos = when { raw < 0f -> raw / 4; raw > max -> max + (raw - max) / 4; else -> raw }
+                            place()
+                        }
+                        2 -> { cards[card].dy = Math.min(0f, dy); place() }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    tracker?.computeCurrentVelocity(1000)
+                    val vx = tracker?.xVelocity ?: 0f
+                    val vy = tracker?.yVelocity ?: 0f
+                    tracker?.recycle(); tracker = null
+                    val up = e.actionMasked == MotionEvent.ACTION_UP
+                    when (mode) {
+                        1 -> {
+                            // Thrown: it runs on a little before it settles.
+                            val to = Math.round(pos - vx * 0.25f / step()).coerceIn(0, cards.size - 1).toFloat()
+                            animate(pos, to, 260) { pos = it; place() }
+                        }
+                        2 -> {
+                            val c = cards[card]
+                            if (up && (c.dy < -h() * small * 0.25f || vy < -Ui.dp(a, 1000))) closeCard(card)
+                            else animate(c.dy, 0f, 160) { c.dy = it; place() }
+                        }
+                        else -> if (up) { if (card >= 0) openCard(card) else back() }
+                    }
+                    mode = 0
+                }
+            }
+            return true
+        }
     }
 
     /** Over the cards: the background everywhere but in their rounded shapes, and their shadows. */
@@ -555,15 +755,16 @@ class PageSlide(
             val top = (h() - ch) / 2
             val rad = radius * lift
             path.reset()
-            val xs = listOfNotNull(if (left != null) at - step() else null, at, if (right != null) at + step() else null)
-            xs.forEach { x ->
+            cards.indices.forEach { k ->
+                val x = xOf(k)
+                if (Math.abs(x) > w() * 1.2f) return@forEach
                 val l = (w() - cw) / 2 + x
-                r.set(l, top, l + cw, top + ch)
+                val t = top + cards[k].dy
+                r.set(l, t, l + cw, t + ch)
                 path.addRoundRect(r, rad, rad, Path.Direction.CW)
             }
             c.save()
             c.clipOutPath(path)
-            // The shadows, under the cards' edges.
             shade.setShadowLayer(Ui.dp(a, 12).toFloat() * lift, 0f, Ui.dp(a, 4).toFloat() * lift, android.graphics.Color.argb((70 * lift).toInt(), 0, 0, 0))
             c.drawColor(android.graphics.Color.argb((255 * lift).toInt(), 0xC9, 0xD6, 0xE4))
             c.drawPath(path, shade)

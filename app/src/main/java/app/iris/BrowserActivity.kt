@@ -93,11 +93,11 @@ class BrowserActivity : Activity() {
             view.setDynamicToolbarMaxHeight(covered)
             view.setVerticalClipping(-covered)
         }
+        // The pages as cards (swipe along the bottom): the home page, then every tab.
         slide = PageSlide(this, root, toolbar,
-            leftOf = { val i = Tabs.index; if (i > 0) Thumbs.view(this, Tabs.list[i - 1]) else Thumbs.home(this) },
-            rightOf = { Tabs.list.getOrNull(Tabs.index + 1)?.let { Thumbs.view(this, it) } },
-            toLeft = { val i = Tabs.index; if (i > 0) Tabs.select(Tabs.list[i - 1]) else { Tabs.atHome = true; home() } },
-            toRight = { Tabs.list.getOrNull(Tabs.index + 1)?.let { Tabs.select(it) } },
+            pages = { listOf<GeckoSession?>(null) + Tabs.list },
+            here = { Tabs.index + 1 },
+            go = { s -> if (s == null) { Tabs.atHome = true; home() } else { Tabs.select(s); show() } },
             before = { snap() },
         )
         edge = BottomEdge(this, toolbar, slide)
@@ -133,6 +133,8 @@ class BrowserActivity : Activity() {
         }
         Tabs.list.forEach { watch(it) }
         paintTools()
+        // The cards are up: the page changes once they go (a tab closed there must not take us away).
+        if (slide.busy()) return
         // A new tab (＋) is the home page: shown there (when this screen is the one in front).
         if (Tabs.isHome(s)) {
             if (resumed) { Tabs.atHome = false; home() }
@@ -193,8 +195,12 @@ class BrowserActivity : Activity() {
         Tabs.newHome()
     }
 
-    /** The home page: left of the first tab, or a new tab. */
+    /** The home page: left of the first tab, or a new tab. (Once, until this screen is back.) */
+    private var goingHome = false
+
     private fun home() {
+        if (goingHome) return
+        goingHome = true
         startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
@@ -204,6 +210,7 @@ class BrowserActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        goingHome = false
         toolbar.sync()
         Tabs.current?.let { if (!Tabs.isHome(it)) Tabs.atHome = false }
     }
@@ -212,6 +219,7 @@ class BrowserActivity : Activity() {
         super.onPause()
         resumed = false
         snap()
+        slide.clear()
     }
 
     /**
@@ -480,6 +488,7 @@ class BrowserActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (grid.open) { grid.close(); return }
+        if (slide.back()) return
         val s = Tabs.current ?: return super.onBackPressed()
         if (backable[s] == true) s.goBack() else Tabs.close(s)
     }
