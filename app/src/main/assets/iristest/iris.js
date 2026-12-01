@@ -22,8 +22,7 @@
   let style = null;
   const moved = new Map(); // element → its own inline top (value, priority)
 
-  // App mode: the status bar is covered in the page's own colour, solid, and a band 8px below it
-  // fades from that colour to clear, so what scrolls up fades into the page instead of being cut or
+  // App mode: the status bar is covered in the page's own colour (see place() for its lower edge), so what scrolls up fades into the page instead of being cut or
   // blurred (as chat apps do under their title bar). Clicks pass through; it lives in a closed shadow
   // root with no text, so scripts reading or clicking the page never meet it.
   let veil = null;
@@ -58,12 +57,42 @@
     const k = vv && vv.scale > 0 ? vv.scale : 1;
     const x = vv ? vv.offsetLeft : 0, y = vv ? vv.offsetTop : 0, w = vv ? vv.width : innerWidth;
     veil.style.cssText = 'all:initial;position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;' +
-      'height:' + ((top + 8) / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
+      'height:' + (top / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
     const c = pageColor();
+    // Never past the status bar. With a bar pinned right under it (what scrolls passes behind that
+    // bar): solid to its edge, nothing can show above the bar. Without one: its last 8px fade, so
+    // what scrolls up fades into it.
+    pinnedBelow = pinnedUnder();
+    const solid = pinnedBelow ? top / k : Math.max(0, top - 8) / k;
     veilInner.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
-      'background:linear-gradient(to bottom,' + c + ' 0,' + c + ' ' + (top / k) + 'px,transparent 100%)';
+      'background:linear-gradient(to bottom,' + c + ' 0,' + c + ' ' + solid + 'px,' + (pinnedBelow ? c : 'transparent') + ' 100%)';
     veilTint.style.cssText = 'display:none';
   };
+  // Is something fixed or sticky right under the status bar (a site's own bar pinned there)?
+  let pinnedBelow = null;
+  const pinnedUnder = () => {
+    const y = room() + 1;
+    for (const x of [innerWidth * 0.25, innerWidth * 0.5, innerWidth * 0.75]) {
+      for (const el of document.elementsFromPoint(x, y)) {
+        if (el === veil) continue;
+        for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+          const pos = getComputedStyle(e).position;
+          if (pos === 'fixed' || pos === 'sticky') {
+            const r = e.getBoundingClientRect();
+            if (Math.abs(r.top - room()) < 2 && r.width > innerWidth * 0.6) return true;
+          }
+        }
+        break;
+      }
+    }
+    return false;
+  };
+  // A bar may stick only after some scrolling: look again as the page scrolls.
+  let rechecking = 0;
+  addEventListener('scroll', () => {
+    if (rechecking || !veil) return;
+    rechecking = requestAnimationFrame(() => { rechecking = 0; if (pinnedUnder() !== pinnedBelow) place(); });
+  }, { passive: true });
   let placing = 0;
   const placeSoon = () => { if (!placing) placing = requestAnimationFrame(() => { placing = 0; place(); }); };
   if (window.visualViewport) {
@@ -126,7 +155,6 @@
     nativePort.onMessage.addListener((m) => {
       if (m && 'app' in m) apply(!!m.app, m.top || 0);
       if (m && m.needIcon) iconSoon();
-      if (m && m.kind === 'probe') probe();
     });
   } catch (e) { nativePort = null; }
 
@@ -190,43 +218,8 @@
   };
 
   // <head> may not exist yet at the very start: put the style back once it does.
-  // For now (debug): why a page's top is not cleared of the status bar.
-  let loaded = false;
-  addEventListener('load', () => { loaded = true; }, { once: true });
-  let refits = 0;
-  const desc = (e) => !e ? '（无）' : e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') +
-    (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '');
-  const probe = () => {
-    const vv = window.visualViewport;
-    const hs = getComputedStyle(document.documentElement);
-    const b = document.body;
-    const bs = b ? getComputedStyle(b) : null;
-    const at = (y) => {
-      const e = document.elementsFromPoint(innerWidth / 2, y).find((x) => x !== veil);
-      if (!e) return '（无）';
-      const cs = getComputedStyle(e), r = e.getBoundingClientRect();
-      return desc(e) + ' ' + cs.position + ' rect.top=' + Math.round(r.top) + ' bg=' + (cs.backgroundImage !== 'none' ? '图' : cs.backgroundColor);
-    };
-    const first = b ? [...b.children].find((c) => c.getBoundingClientRect().height > 0) : null;
-    nativePort.postMessage({
-      kind: 'probe',
-      '加载完（load）': loaded, readyState: document.readyState, compatMode: document.compatMode,
-      handZoomed, refits,
-      devicePixelRatio: window.devicePixelRatio, 'top（CSS px）': top, fit, 'room（CSS px）': room(),
-      'visualViewport.scale': vv ? vv.scale : '-', innerWidth, scrollY: Math.round(scrollY),
-      'html position': hs.position, 'html border-top': hs.borderTopWidth, 'html padding-top': hs.paddingTop,
-      'html 背景图': hs.backgroundImage !== 'none' ? hs.backgroundImage.slice(0, 80) : '无',
-      'body 背景图': bs && bs.backgroundImage !== 'none' ? bs.backgroundImage.slice(0, 80) : '无',
-      'body position': bs ? bs.position : '-', 'body rect.top': b ? Math.round(b.getBoundingClientRect().top) : '-',
-      'body margin-top': bs ? bs.marginTop : '-',
-      'body 第一块': first ? desc(first) + ' ' + getComputedStyle(first).position + ' rect.top=' + Math.round(first.getBoundingClientRect().top) : '（无）',
-      '状态栏正下方': at(room() + 2),
-      '屏幕最顶上': at(2),
-    });
-  };
-
   // The zoom is known once the page is laid out, and again after a turn of the phone.
-  const refit = () => { if (measure()) { refits++; restore(); css(); fix(); } };
+  const refit = () => { if (measure()) { restore(); css(); fix(); } };
   document.addEventListener('DOMContentLoaded', () => { refit(); css(); fix(); }, { once: true });
   addEventListener('load', () => { refit(); fix(); frost(); }, { once: true });
   addEventListener('orientationchange', () => setTimeout(refit, 300));

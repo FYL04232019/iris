@@ -254,10 +254,6 @@ class BrowserActivity : Activity() {
                             if (Nav.sites.any { Icons.host(it.url) == Icons.host(u) }) Icons.save(this@BrowserActivity, u, m.optString("png"))
                             return
                         }
-                        if (m.optString("kind") == "probe") {
-                            runOnUiThread { showProbe(m) }
-                            return
-                        }
                         if (m.optString("kind") == "menu") {
                             val items = m.optJSONArray("items") ?: org.json.JSONArray()
                             menus[t] = (0 until items.length()).map { i ->
@@ -376,33 +372,8 @@ class BrowserActivity : Activity() {
             if (app) row("切到网页模式") { Tabs.setApp(t, false); applyMode(t) }
             else row("切到原生模式") { Tabs.setApp(t, true); applyMode(t) }
             row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, app) }
-            // For now: the numbers behind the room left under the status bar (to find why it is too tall).
-            row("顶部数值（调试）") { runCatching { ports[t]?.postMessage(org.json.JSONObject().put("kind", "probe")) } }
             row("关闭标签", danger = true) { Tabs.close(t) }
         }
-    }
-
-    private fun showProbe(m: org.json.JSONObject) {
-        val at = IntArray(2)
-        view.getLocationOnScreen(at)
-        val d = resources.displayMetrics.density
-        val text = buildString {
-            append("状态栏（物理像素）：${statusTop()}\n")
-            append("系统密度：$d\n")
-            append("网页区域顶端在屏幕上的位置（物理像素）：${at[1]}\n\n")
-            val keys = m.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                if (k != "kind") append("$k：${m.opt(k)}\n")
-            }
-        }
-        Sheet(this, "顶部数值").apply {
-            note(text)
-            row("复制") {
-                getSystemService(android.content.ClipboardManager::class.java)
-                    .setPrimaryClip(android.content.ClipData.newPlainText("顶部数值", text))
-            }
-        }.show()
     }
 
     /** Menu commands (GM_registerMenuCommand) the scripts on each tab's page registered: id → name. */
