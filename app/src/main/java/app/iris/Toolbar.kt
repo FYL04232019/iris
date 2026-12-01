@@ -101,7 +101,11 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     private val h = Ui.dp(a, 44)
     private val gap = Ui.dp(a, 8)
 
-    val view: LinearLayout = LinearLayout(a).apply {
+    /** Room round the capsule for its shadow. */
+    private val pad = Ui.dp(a, 8)
+
+    /** The capsule itself. */
+    private val pill: LinearLayout = LinearLayout(a).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         isBaselineAligned = false
@@ -110,15 +114,27 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         isClickable = true
     }
 
+    /**
+     * What sits in the screen (and moves): the capsule with room for its shadow. It has no height of
+     * its own over the screen (no elevation), so a sheet or the tab list opened after it covers it,
+     * as everything opened later does; its shadow is the capsule's, inside it.
+     */
+    val view: FrameLayout = FrameLayout(a).apply {
+        clipChildren = false
+        clipToPadding = false
+        setPadding(pad, pad, pad, pad)
+        addView(pill, FrameLayout.LayoutParams(-1, h))
+    }
+
     /** Its fill follows the home page's look (外观), so it is read again each time it comes up. */
-    private fun paint() { view.background = Ui.round(a, Look.field(a), 22) }
+    private fun paint() { pill.background = Ui.round(a, Look.field(a), 22) }
 
     init {
         fun button(d: Drawable, go: () -> Unit): View = View(a).apply {
             background = Ui.ripple(a)
             foreground = Centered(d, Ui.dp(a, 24))
             setOnClickListener { go() }
-        }.also { v -> view.addView(v, LinearLayout.LayoutParams(0, h, 1f)) }
+        }.also { v -> pill.addView(v, LinearLayout.LayoutParams(0, h, 1f)) }
         backBtn = button(back, onBack)
         forwardBtn = button(forward, onForward)
         button(Glyph(Glyph.Kind.PLUS, Ui.FG), onNew)
@@ -127,25 +143,27 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         paint()
         val root = a.window.decorView as ViewGroup
         val side = Ui.dp(a, 12)
-        root.addView(view, FrameLayout.LayoutParams(-1, h, Gravity.BOTTOM).apply { leftMargin = side; rightMargin = side; bottomMargin = gap })
+        root.addView(view, FrameLayout.LayoutParams(-1, h + 2 * pad, Gravity.BOTTOM).apply { leftMargin = side - pad; rightMargin = side - pad; bottomMargin = gap - pad })
         view.setOnApplyWindowInsetsListener { v, insets ->
             val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
-            (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = nav + gap
+            (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = nav + gap - pad
             v.requestLayout()
             if (!shown) v.translationY = full()
             val ime = insets.isVisible(android.view.WindowInsets.Type.ime())
             if (ime != imeUp) { imeUp = ime; tell() }
             insets
         }
+        // Out of sight until laid out; then where it should be (it may have been brought up meanwhile, sync()).
         view.visibility = View.INVISIBLE
-        view.post { view.translationY = full(); view.visibility = View.VISIBLE; view.requestApplyInsets() }
+        view.translationY = full()
+        view.post { if (!shown) view.translationY = full(); view.visibility = View.VISIBLE; view.requestApplyInsets() }
     }
 
     var shown = false
         private set
 
-    /** From open to out of sight: its height, the room under it and its shadow. */
-    private fun full() = (h + (view.layoutParams as FrameLayout.LayoutParams).bottomMargin + Ui.dp(a, 8)).toFloat()
+    /** From open to out of sight: its height and the room under it. */
+    private fun full() = (h + 2 * pad + (view.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin.let { it ?: 0 }).toFloat()
 
     fun set(canBack: Boolean, canForward: Boolean, count: Int) {
         backBtn.isEnabled = canBack; backBtn.alpha = if (canBack) 1f else 0.35f
@@ -210,7 +228,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     fun near(e: MotionEvent): Boolean {
         if (!shown) return false
         val r = android.graphics.Rect()
-        if (!view.getGlobalVisibleRect(r)) return false
+        if (!pill.getGlobalVisibleRect(r)) return false
         r.top -= Ui.dp(a, 32)
         return r.contains(e.rawX.toInt(), e.rawY.toInt())
     }
@@ -218,7 +236,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     fun contains(e: MotionEvent): Boolean {
         if (!shown) return false
         val r = android.graphics.Rect()
-        return view.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt())
+        return pill.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt())
     }
 
 }
