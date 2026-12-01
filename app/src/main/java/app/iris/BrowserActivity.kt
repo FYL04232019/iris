@@ -11,23 +11,27 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 
 /**
- * One screen for the tabs: the address on top (with how many tabs are open), the page under it.
- * The tab on screen is the last one (Tabs). ‹ goes back in it; at its start, closes it.
+ * One screen for the tabs: the address on top, the page under it; the toolbar comes up from the
+ * bottom (← → ＋ tabs ≡), and a swipe left or right along the bottom goes to the next or previous
+ * tab (left of the first: the home page). Back goes back in the tab; at its start, closes it.
  */
 class BrowserActivity : Activity() {
     private lateinit var view: GeckoView
     private lateinit var address: EditText
-    private lateinit var count: TextView
     private lateinit var star: TextView
     private lateinit var head: LinearLayout
     private lateinit var bar: LinearLayout
-    private lateinit var hint: View
+    private lateinit var root: LinearLayout
+    private lateinit var toolbar: BottomBar
+    private lateinit var edge: BottomEdge
+    private lateinit var slide: PageSlide
+    private lateinit var grid: TabGrid
     private var shown: GeckoSession? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val c = this
-        val root = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
+        root = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
         head = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         bar = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -61,33 +65,32 @@ class BrowserActivity : Activity() {
             setOnClickListener { addToHome() }
         }
         bar.addView(star, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
-        count = Ui.text(c, "1", 12f, Ui.FG, bold = true).apply {
-            gravity = android.view.Gravity.CENTER
-            background = Ui.round(c, Ui.CARD, 18)
-            setOnClickListener { tabsSheet() }
-        }
-        bar.addView(count, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
-        // ✕: closes the tab on screen (the one under it comes back; the last one closed, back home).
-        val close = Ui.text(c, "✕", 14f, Ui.FG).apply {
-            gravity = android.view.Gravity.CENTER
-            background = Ui.round(c, Ui.CARD, 18)
-            setOnClickListener { Tabs.current?.let { Tabs.close(it) } }
-        }
-        bar.addView(close, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
         head.addView(bar)
         root.addView(head)
         view = IrisGeckoView(c).apply { importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES }
-        val stage = PullUp(c)
+        val stage = android.widget.FrameLayout(c)
         stage.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
-        hint = View(c).apply {
-            background = Ui.round(c, 0x80808892.toInt(), 2)
-            alpha = 0f
-        }
-        stage.addView(hint, android.widget.FrameLayout.LayoutParams(Ui.dp(c, 64), Ui.dp(c, 4), android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL))
         root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         Ui.fitBars(root, head, 0)
         setContentView(root)
         Ui.darkBarIcons(this)
+
+        grid = TabGrid(this, pick = { Tabs.select(it) }, add = { newTab() })
+        toolbar = BottomBar(this,
+            onBack = { Tabs.current?.goBack() },
+            onForward = { Tabs.current?.goForward() },
+            onNew = { toolbar.hide(); newTab() },
+            onTabs = { toolbar.hide(); openGrid() },
+            onMenu = { toolbar.hide(); pageMenu()?.show() },
+        )
+        slide = PageSlide(this, root, toolbar,
+            leftOf = { val i = Tabs.index; if (i > 0) Thumbs.view(this, Tabs.list[i - 1]) else Thumbs.home(this) },
+            rightOf = { Tabs.list.getOrNull(Tabs.index + 1)?.let { Thumbs.view(this, it) } },
+            toLeft = { val i = Tabs.index; if (i > 0) Tabs.select(Tabs.list[i - 1]) else home() },
+            toRight = { Tabs.list.getOrNull(Tabs.index + 1)?.let { Tabs.select(it) } },
+            before = { snap() },
+        )
+        edge = BottomEdge(this, toolbar, slide)
 
         Tabs.onChange = { runOnUiThread { show() } }
         Nav.load(c)
@@ -104,7 +107,7 @@ class BrowserActivity : Activity() {
     /** singleTask: a site opened from home or a desktop shortcut while tabs are open is one more tab. */
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        val url = intent.getStringExtra("url") ?: return
+        val url = intent.getStringExtra("url") ?: run { show(); return }
         IrisApp.instance.withTestExtension { Tabs.open(url, intent.getBooleanExtra("app", false)) }
     }
 
@@ -117,8 +120,8 @@ class BrowserActivity : Activity() {
             finish()
             return
         }
-        count.text = Tabs.list.size.toString()
         Tabs.list.forEach { watch(it) }
+        paintTools()
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
         shown = s
         val app = Tabs.isApp(s)
@@ -132,8 +135,57 @@ class BrowserActivity : Activity() {
     }
 
     private val backable = java.util.WeakHashMap<GeckoSession, Boolean>()
-    private val urls = java.util.WeakHashMap<GeckoSession, String>()
-    private val titles = java.util.WeakHashMap<GeckoSession, String>()
+    private val forwardable = java.util.WeakHashMap<GeckoSession, Boolean>()
+    private val urls get() = Tabs.urls
+    private val titles get() = Tabs.titles
+    private val watched = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
+
+    private fun paintTools() {
+        val s = Tabs.current
+        toolbar.set(s != null && backable[s] == true, s != null && forwardable[s] == true, Tabs.list.size)
+    }
+
+    // The whole screen is watched for the bottom edge first (the page cannot keep it from us).
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        val mine = edge.handle(e) { m ->
+            val cancel = android.view.MotionEvent.obtain(m).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+        }
+        return mine || super.dispatchTouchEvent(e)
+    }
+
+    /** The tab on screen's picture, for the tab list and swiping (taken as it is left). */
+    private fun snap(then: (() -> Unit)? = null) {
+        val s = shown
+        if (s == null || s !== Tabs.current || view.width == 0) { then?.invoke(); return }
+        var done = false
+        fun finish() { if (!done) { done = true; then?.invoke() } }
+        view.capturePixels().accept({ bmp -> runOnUiThread { if (bmp != null) Thumbs.keep(s, bmp); finish() } }, { runOnUiThread { finish() } })
+        // A page that will not give its picture does not hold things up.
+        if (then != null) main.postDelayed({ finish() }, 400)
+    }
+
+    private fun openGrid() = snap { grid.show() }
+
+    /** ＋: a new tab is the home page (what is opened there is the new tab); its box ready to type in. */
+    private fun newTab() {
+        snap()
+        startActivity(android.content.Intent(this, MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("type", true))
+    }
+
+    /** Left of the first tab: the home page. */
+    private fun home() {
+        startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        snap()
+        toolbar.hide()
+    }
 
     /**
      * The address bar in or out (browse mode: out while reading down the page, back on the way up).
@@ -156,6 +208,7 @@ class BrowserActivity : Activity() {
         val s = shown ?: return
         val dy = y - lastY
         lastY = y
+        if (dy != 0 && toolbar.shown) toolbar.hide()
         if (Tabs.isApp(s) || address.hasFocus()) return
         if (android.os.SystemClock.uptimeMillis() < quietUntil) return
         if (y <= 0) { showBar(true); return }
@@ -225,7 +278,6 @@ class BrowserActivity : Activity() {
         showBar(!app)
         if (app) paintTop(tints[s] ?: android.graphics.Color.WHITE) else paintTop(Ui.BG)
         tellPage(s)
-        if (hinted.add(s)) showHint()
     }
 
     private fun statusTop(): Int =
@@ -280,93 +332,12 @@ class BrowserActivity : Activity() {
         }, "iris")
     }
 
-    // The page's menu comes up from the bottom: a swipe up that starts in the strip just above the
-    // navigation (gesture) bar, the sheet following the finger. A tap there still reaches the page.
-    // Where it is is shown for a moment: on a tab's first showing and after the menu goes.
-    private val hinted = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
-    private var pulling: Sheet.Pull? = null
-
-    /** The bottom of the strip (screen y): the navigation bar's top, or the stage's bottom above the keyboard. */
-    private fun stripBottom(stage: View): Int {
-        val loc = IntArray(2)
-        stage.getLocationOnScreen(loc)
-        val nav = window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
-        return minOf(loc[1] + stage.height, window.decorView.height - nav)
-    }
-
-    private fun showHint() {
-        val stage = hint.parent as? View ?: return
-        stage.post {
-            val gap = (stage.height - (stripBottom(stage) - IntArray(2).also { stage.getLocationOnScreen(it) }[1])).coerceAtLeast(0)
-            (hint.layoutParams as android.widget.FrameLayout.LayoutParams).bottomMargin = gap + Ui.dp(this, 8)
-            hint.requestLayout()
-            hint.animate().cancel()
-            hint.alpha = 0f
-            hint.animate().alpha(1f).setDuration(200).withEndAction {
-                hint.animate().alpha(0f).setStartDelay(1300).setDuration(400).start()
-            }.start()
-        }
-    }
-
-    private inner class PullUp(c: android.content.Context) : android.widget.FrameLayout(c) {
-        private var downX = 0f
-        private var downY = 0f
-        private var armed = false
-        private var tracker: android.view.VelocityTracker? = null
-        private val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
-
-        // Watched in dispatchTouchEvent (the page cannot opt out of it, as it could of interception):
-        // once the swipe is ours, the page gets a cancel and the rest of the gesture moves the sheet.
-        override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
-            val p = pulling
-            if (p != null) {
-                tracker?.addMovement(e)
-                when (e.actionMasked) {
-                    android.view.MotionEvent.ACTION_MOVE -> p.move(downY - e.rawY)
-                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                        tracker?.computeCurrentVelocity(1000)
-                        p.release(tracker?.yVelocity ?: 0f)
-                        tracker?.recycle(); tracker = null
-                        pulling = null
-                    }
-                }
-                return true
-            }
-            when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    val bottom = stripBottom(this)
-                    armed = e.rawY <= bottom && e.rawY >= bottom - Ui.dp(context, 24)
-                    downX = e.rawX; downY = e.rawY
-                }
-                android.view.MotionEvent.ACTION_MOVE -> if (armed) {
-                    val up = downY - e.rawY
-                    if (up > slop && up > Math.abs(e.rawX - downX)) {
-                        armed = false
-                        val sheet = pageMenu()
-                        if (sheet != null) {
-                            val cancel = android.view.MotionEvent.obtain(e).apply { action = android.view.MotionEvent.ACTION_CANCEL }
-                            super.dispatchTouchEvent(cancel)
-                            cancel.recycle()
-                            pulling = sheet.pull()
-                            tracker = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
-                            pulling?.move(up)
-                            return true
-                        }
-                    }
-                    if (e.rawY - downY > slop || Math.abs(e.rawX - downX) > slop) armed = false
-                }
-            }
-            return super.dispatchTouchEvent(e)
-        }
-    }
-
-    /** The page's menu (pulled up from the bottom), with the menu commands the page's scripts registered. */
+    /** The page's menu (≡ on the toolbar), with the menu commands the page's scripts registered. */
     private fun pageMenu(): Sheet? {
         val t = Tabs.current ?: return null
         val u = urls[t] ?: ""
         val app = Tabs.isApp(t)
         return Sheet(this, titles[t]?.takeIf { it.isNotBlank() } ?: u).apply {
-            afterClose = { showHint() }
             note(u)
             menus[t].orEmpty().forEach { (id, name) ->
                 row(name) { runCatching { ports[t]?.postMessage(org.json.JSONObject().put("kind", "menu-run").put("id", id)) } }
@@ -380,27 +351,10 @@ class BrowserActivity : Activity() {
             if (app) row("切到网页模式") { Tabs.setApp(t, false); applyMode(t) }
             else row("切到原生模式") { Tabs.setApp(t, true); applyMode(t) }
             row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, app) }
-            row("标签（${Tabs.list.size}）") { tabsSheet() }
             row("历史") { History.sheet(this@BrowserActivity) { u -> Tabs.open(u, Nav.find(u)?.app == true) } }
             row("下载记录") { Downloads.sheet(this@BrowserActivity) }
             row("关闭标签", danger = true) { Tabs.close(t) }
         }
-    }
-
-    /** The open tabs, newest first (✓ the one on screen); tap one to bring it up. */
-    private fun tabsSheet() {
-        val s = Sheet(this, "标签（${Tabs.list.size}）")
-        // 新标签: back to Iris's home page (the tabs stay); what is opened there is a new tab.
-        s.row("新标签") {
-            startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        }
-        Tabs.list.reversed().forEach { t ->
-            val u = urls[t].orEmpty()
-            val name = titles[t]?.takeIf { it.isNotBlank() } ?: u.ifBlank { "新标签" }
-            val mark = if (t === Tabs.current) "✓ " else "　 "
-            s.row(mark + name) { Tabs.select(t) }.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        }
-        s.show()
     }
 
     /** Menu commands (GM_registerMenuCommand) the scripts on each tab's page registered: id → name. */
@@ -448,8 +402,8 @@ class BrowserActivity : Activity() {
 
     /** Follows every tab, on screen or not: whether it can go back, and its address. */
     private fun watch(t: GeckoSession) {
-        if (urls.containsKey(t)) return
-        urls[t] = ""
+        if (!watched.add(t)) return
+        if (!urls.containsKey(t)) urls[t] = ""
         t.navigationDelegate = object : GeckoSession.NavigationDelegate {
             // A .user.js link: offered for installing instead of shown as text.
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
@@ -461,7 +415,8 @@ class BrowserActivity : Activity() {
                 return null
             }
 
-            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { backable[session] = canGoBack }
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { backable[session] = canGoBack; if (session === Tabs.current) runOnUiThread { paintTools() } }
+            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { forwardable[session] = canGoForward; if (session === Tabs.current) runOnUiThread { paintTools() } }
 
             // A link with target=_blank, window.open: a new tab on top, in this tab's mode.
             override fun onNewSession(session: GeckoSession, uri: String): org.mozilla.geckoview.GeckoResult<GeckoSession> =
@@ -498,6 +453,8 @@ class BrowserActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (grid.open) { grid.close(); return }
+        if (toolbar.shown) { toolbar.hide(); return }
         val s = Tabs.current ?: return super.onBackPressed()
         if (backable[s] == true) s.goBack() else Tabs.close(s)
     }

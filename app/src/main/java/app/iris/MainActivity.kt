@@ -33,6 +33,13 @@ class MainActivity : Activity() {
     private lateinit var outer: FrameLayout
     private lateinit var scroll: ScrollView
     private lateinit var backdrop: ImageView
+    /** How many tabs are open (left of ⋯, while there are any); tap: the tab list. */
+    private lateinit var tabsBtn: View
+    private val tabsGlyph = Glyph(Glyph.Kind.TABS, Ui.FG)
+    private lateinit var toolbar: BottomBar
+    private lateinit var edge: BottomEdge
+    private lateinit var slide: PageSlide
+    private lateinit var grid: TabGrid
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +80,15 @@ class MainActivity : Activity() {
             setOnClickListener { Look.setVeil(c, Look.VEIL_OFF); render() }
         }
         top.addView(eye, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
+        tabsBtn = View(c).apply {
+            foreground = android.graphics.drawable.LayerDrawable(arrayOf(tabsGlyph)).apply {
+                val i = Ui.dp(c, 11); setLayerInset(0, i, i, i, i)
+            }
+            contentDescription = "标签"
+            setOnClickListener { grid.show() }
+            visibility = View.GONE
+        }
+        top.addView(tabsBtn, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
         top.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
         col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)))
         list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
@@ -104,6 +120,24 @@ class MainActivity : Activity() {
         Ui.fitBars(outer, col, col.paddingTop)
         setContentView(outer)
         Ui.darkBarIcons(this)
+
+        // The bottom toolbar and swipe, as on a tab: this page is the one left of every tab.
+        grid = TabGrid(this, pick = { Tabs.select(it); toTabs() }, add = { typeIn() })
+        toolbar = BottomBar(this,
+            onBack = { },
+            onForward = { toTabs() },
+            onNew = { toolbar.hide(); typeIn() },
+            onTabs = { toolbar.hide(); grid.show() },
+            onMenu = { toolbar.hide(); moreMenu() },
+        )
+        slide = PageSlide(this, outer, toolbar,
+            leftOf = { null },
+            rightOf = { Tabs.list.firstOrNull()?.let { Thumbs.view(this, it) } },
+            toLeft = { },
+            toRight = { Tabs.list.firstOrNull()?.let { Tabs.select(it); toTabs() } },
+        )
+        edge = BottomEdge(this, toolbar, slide)
+        scroll.setOnScrollChangeListener { _, _, y, _, oy -> if (y != oy && toolbar.shown) toolbar.hide() }
         applyLook()
 
         IrisApp.instance.withTestExtension { }
@@ -112,6 +146,54 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         render()
+        val n = Tabs.list.size
+        tabsGlyph.count = n
+        tabsBtn.visibility = if (n > 0) View.VISIBLE else View.GONE
+        toolbar.set(false, Tabs.current != null, n)
+        if (intent.getBooleanExtra("type", false)) { intent.removeExtra("type"); typeIn() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        toolbar.hide()
+        // This page's picture, for swiping right from the first tab.
+        val v = outer
+        if (v.width > 0 && v.height > 0) runCatching {
+            val b = Bitmap.createBitmap(v.width / 2, v.height / 2, Bitmap.Config.ARGB_8888)
+            val cv = android.graphics.Canvas(b)
+            cv.drawColor(Ui.BG)
+            cv.scale(0.5f, 0.5f)
+            v.draw(cv)
+            Tabs.home = b
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (grid.open) { grid.close(); return }
+        if (toolbar.shown) { toolbar.hide(); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    /** To the tab on screen (no slide-in: the swipe already brought it). */
+    private fun toTabs() {
+        if (Tabs.current == null) return
+        startActivity(Intent(this, BrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+    }
+
+    /** ＋ (a new tab is this page): the box ready to type in. */
+    private fun typeIn() {
+        scroll.smoothScrollTo(0, 0)
+        search.requestFocus()
+        search.postDelayed({
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(search, 0)
+        }, 120)
     }
 
     private fun toUrl(q: String): String = when {
@@ -323,6 +405,7 @@ class MainActivity : Activity() {
         val field = if (busy) 0xE6FFFFFF.toInt() else Ui.CARD
         search.background = Ui.round(this, field, 22)
         more.background = Ui.round(this, field, 22)
+        tabsBtn.background = Ui.round(this, field, 22)
         val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look)
         render()
@@ -401,6 +484,18 @@ class MainActivity : Activity() {
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
         when (e.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; pressed = null }
+        }
+        if (drag == null) {
+            val mine = edge.handle(e) { m ->
+                val cancel = android.view.MotionEvent.obtain(m).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+            }
+            if (mine) {
+                pressed?.let { it.first.view.animate().scaleX(1f).scaleY(1f).setDuration(120).start() }
+                pressed = null
+                return true
+            }
         }
         drag?.let { d ->
             when (e.actionMasked) {

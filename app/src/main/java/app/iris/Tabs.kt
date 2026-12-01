@@ -6,15 +6,34 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.WebExtension
 
 /**
- * Tabs, as the app keeps them: GeckoView has none of its own. A tab is a GeckoSession; the one on
- * screen is the last one. An extension's tabs.create opens one on top (shown at once), tabs.remove
- * closes it and the one under it comes back. One screen shows them (BrowserActivity).
+ * Tabs, as the app keeps them: GeckoView has none of its own. A tab is a GeckoSession. They stay in
+ * the order they were opened (a new one right after the one on screen), so swiping left and right
+ * goes through them in that order; closing one shows its neighbour. One screen shows them
+ * (BrowserActivity); the home page lists them too.
  */
 object Tabs {
     val list = mutableListOf<GeckoSession>()
     var onChange: (() -> Unit)? = null
 
-    val current: GeckoSession? get() = list.lastOrNull()
+    /** Which one is on screen. */
+    var index = -1
+        private set
+
+    val current: GeckoSession? get() = list.getOrNull(index)
+
+    /** Each tab's address and title (for the tab list, from any screen), and its last picture. */
+    val urls = java.util.WeakHashMap<GeckoSession, String>()
+    val titles = java.util.WeakHashMap<GeckoSession, String>()
+    val thumbs = java.util.WeakHashMap<GeckoSession, android.graphics.Bitmap>()
+    /** The home page's last picture (it is the page left of every tab). */
+    var home: android.graphics.Bitmap? = null
+
+    /** A new tab goes right after the one on screen, and is shown. */
+    private fun place(session: GeckoSession) {
+        val at = if (index < 0) list.size else index + 1
+        list.add(at.coerceIn(0, list.size), session)
+        index = list.indexOf(session)
+    }
 
     // Tabs shown as an app: no address bar.
     private val app = java.util.WeakHashMap<GeckoSession, Boolean>()
@@ -26,7 +45,7 @@ object Tabs {
         app[session] = asApp
         session.open(IrisApp.instance.runtime)
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
-        list += session
+        place(session)
         if (url != null) session.loadUri(url)
         onChange?.invoke()
         return session
@@ -41,15 +60,16 @@ object Tabs {
         val session = GeckoSession()
         app[session] = asApp
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
-        list += session
+        place(session)
         showWhenOpen(session)
         return session
     }
 
-    /** Brings a tab to the screen (it goes on top). */
+    /** Brings a tab to the screen (its place in the order stays). */
     fun select(session: GeckoSession) {
-        if (!list.remove(session)) return
-        list += session
+        val i = list.indexOf(session)
+        if (i < 0 || i == index) return
+        index = i
         onChange?.invoke()
     }
 
@@ -61,8 +81,14 @@ object Tabs {
         main.post { whenOpen(100) }
     }
 
+    /** Its neighbour comes up (the one after it, or before it when it was the last). */
     fun close(session: GeckoSession) {
-        if (!list.remove(session)) return
+        val i = list.indexOf(session)
+        if (i < 0) return
+        list.removeAt(i)
+        if (i < index || (i == index && index >= list.size)) index--
+        if (list.isEmpty()) index = -1
+        thumbs.remove(session)
         session.close()
         onChange?.invoke()
     }
@@ -70,6 +96,7 @@ object Tabs {
     fun closeAll() {
         list.toList().forEach { it.close() }
         list.clear()
+        index = -1
     }
 
     /** What the extension may do with tabs: open one (tabs.create), close one (tabs.remove). */
@@ -80,7 +107,7 @@ object Tabs {
                 // (an opened one it refuses, and tabs.create fails with "not supported").
                 val session = GeckoSession()
                 watchClose(session, ext)
-                list += session
+                place(session)
                 // Shown once GeckoView has opened it: GeckoView.setSession would open it first.
                 showWhenOpen(session)
                 return GeckoResult.fromValue(session)
