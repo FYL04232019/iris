@@ -324,10 +324,29 @@ class BrowserActivity : Activity() {
 
     private val ports = java.util.WeakHashMap<GeckoSession, org.mozilla.geckoview.WebExtension.Port>()
 
+    private fun shotUnderBar(s: GeckoSession, port: org.mozilla.geckoview.WebExtension.Port) {
+        if (s !== shown || view.width == 0) return
+        view.capturePixels().accept({ bmp ->
+            if (bmp == null) return@accept
+            val y = (statusTop() + Ui.dp(this, 3)).coerceIn(0, bmp.height - 1)
+            var r = 0L; var g = 0L; var b = 0L; var n = 0
+            val step = maxOf(1, bmp.width / 64)
+            var x = 0
+            while (x < bmp.width) {
+                val px = bmp.getPixel(x, y)
+                r += android.graphics.Color.red(px); g += android.graphics.Color.green(px); b += android.graphics.Color.blue(px); n++
+                x += step
+            }
+            if (n == 0) return@accept
+            runOnUiThread { runCatching { port.postMessage(org.json.JSONObject().put("shot", "rgb(${r / n}, ${g / n}, ${b / n})")) } }
+        }, { null })
+    }
+
     private fun tellPage(s: GeckoSession) {
         val port = ports[s] ?: return
         runCatching {
-            port.postMessage(org.json.JSONObject().put("app", Tabs.isApp(s)).put("top", statusTop()).put("needIcon", needsIcon(s)))
+            port.postMessage(org.json.JSONObject().put("app", Tabs.isApp(s)).put("top", statusTop()).put("needIcon", needsIcon(s))
+                .put("bar", BarColor.plan(this, urls[s])))
         }
     }
 
@@ -353,6 +372,8 @@ class BrowserActivity : Activity() {
                             if (Nav.sites.any { Icons.host(it.url) == Icons.host(u) }) Icons.save(this@BrowserActivity, u, m.optString("png"))
                             return
                         }
+                        // 状态栏 → 截图: the screen just under the status bar, averaged, once the page has loaded.
+                        if (m.optString("kind") == "shot") { runOnUiThread { shotUnderBar(t, port) }; return }
                         if (m.optString("kind") == "menu") {
                             val items = m.optJSONArray("items") ?: org.json.JSONArray()
                             menus[t] = (0 until items.length()).map { i ->

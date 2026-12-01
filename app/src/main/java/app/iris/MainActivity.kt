@@ -557,6 +557,17 @@ class MainActivity : Activity() {
         pickTiles(s, listOf("网格", "一列", "两列", "三列").mapIndexed { i, name ->
             name to View(c).apply { setBackgroundColor(Color.WHITE); background = LayoutSketch(c, i) }
         }, layouts.indexOf(Look.layout(c)).coerceAtLeast(0)) { i -> Look.setLayout(c, layouts[i]); render() }
+        // 状态栏 (app mode's status bar colour): its own sheet.
+        val bar = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Ui.round(c, Ui.FIELD, 14); foreground = Ui.ripple(c); clipToOutline = true
+            setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 6), 0)
+            addView(Ico.view(c, R.drawable.ic_bar, Ui.FG, 22), LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)).apply { rightMargin = Ui.dp(c, 10) })
+            addView(Ui.text(c, "状态栏", 14f, Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Ico.view(c, R.drawable.ic_chevron_right, Ui.MUTED, 22), LinearLayout.LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28)))
+            setOnClickListener { s.close(); BarColor.sheet(c) }
+        }
+        s.box.addView(bar, LinearLayout.LayoutParams(-1, Ui.dp(c, 48)).apply { topMargin = Ui.dp(c, 4) })
         s.show()
     }
 

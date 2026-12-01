@@ -28,13 +28,54 @@
   let veil = null;
   let veilInner = null;
   let veilTint = null;
-  const pageColor = () => {
-    const pick = (el) => {
-      if (!el) return null;
-      const c = getComputedStyle(el).backgroundColor;
-      return c && c !== 'transparent' && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(c) ? c : null;
-    };
-    return pick(document.body) || pick(document.documentElement) || 'rgb(255, 255, 255)';
+  const pick = (el) => {
+    if (!el) return null;
+    const c = getComputedStyle(el).backgroundColor;
+    return c && c !== 'transparent' && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(c) ? c : null;
+  };
+  const pageColor = () => pick(document.body) || pick(document.documentElement);
+  // The status bar's colour (外观 → 状态栏): the ways the app says, tried in its order; the first
+  // that gives one wins; none: white. Without a word from the app yet: the page's background.
+  let plan = null;
+  let shot = null;
+  let shotAsked = false;
+  const themeColor = () => {
+    for (const m of document.querySelectorAll('meta[name="theme-color" i]')) {
+      const media = m.getAttribute('media');
+      if (media && !matchMedia(media).matches) continue;
+      const v = (m.getAttribute('content') || '').trim();
+      if (v && CSS.supports('color', v)) return v;
+    }
+    return null;
+  };
+  // The site's own bar pinned under the status bar: its colour (or what it shows there).
+  const headerColor = () => {
+    if (!pinnedEl) return null;
+    const hit = document.elementsFromPoint(innerWidth / 2, room() + 2).find((e) => e !== veil);
+    for (let e = hit; e; e = e.parentElement) {
+      const c = pick(e);
+      if (c) return c;
+      if (e === pinnedEl) break;
+    }
+    return null;
+  };
+  // Once the page has loaded, the app looks at the screen just under the status bar.
+  const shotColor = () => {
+    if (shot) return shot;
+    if (!shotAsked && document.readyState === 'complete' && nativePort) {
+      shotAsked = true;
+      try { nativePort.postMessage({ kind: 'shot' }); } catch (e) {}
+    }
+    return null;
+  };
+  const barColor = () => {
+    const ways = plan && Array.isArray(plan.sources) ? plan.sources : ['body'];
+    for (const w of ways) {
+      const c = w === 'theme' ? themeColor() : w === 'header' ? headerColor() : w === 'body' ? pageColor()
+        : w === 'shot' ? shotColor() : w === 'fixed' ? (plan && plan.color) : null;
+      if (c) return c;
+    }
+    return 'rgb(255, 255, 255)';
   };
   const frost = () => {
     if (!top) { if (veil) { veil.remove(); veil = null; veilInner = null; veilTint = null; } return; }
@@ -58,11 +99,11 @@
     const x = vv ? vv.offsetLeft : 0, y = vv ? vv.offsetTop : 0, w = vv ? vv.width : innerWidth;
     veil.style.cssText = 'all:initial;position:fixed;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;' +
       'height:' + (top / k) + 'px;z-index:2147483647;pointer-events:none;display:block;contain:size layout style';
-    const c = pageColor();
     // Never past the status bar. With a bar pinned right under it (what scrolls passes behind that
     // bar): solid to its edge, nothing can show above the bar. Without one: its last 8px fade, so
     // what scrolls up fades into it.
     pinnedBelow = pinnedUnder();
+    const c = barColor();
     const solid = pinnedBelow ? top / k : Math.max(0, top - 8) / k;
     veilInner.style.cssText = 'position:absolute;top:0;bottom:0;left:' + (-20 / k) + 'px;right:' + (-20 / k) + 'px;pointer-events:none;' +
       'background:linear-gradient(to bottom,' + c + ' 0,' + c + ' ' + solid + 'px,' + (pinnedBelow ? c : 'transparent') + ' 100%)';
@@ -70,7 +111,9 @@
   };
   // Is something fixed or sticky right under the status bar (a site's own bar pinned there)?
   let pinnedBelow = null;
+  let pinnedEl = null;
   const pinnedUnder = () => {
+    pinnedEl = null;
     const y = room() + 1;
     for (const x of [innerWidth * 0.25, innerWidth * 0.5, innerWidth * 0.75]) {
       for (const el of document.elementsFromPoint(x, y)) {
@@ -79,7 +122,7 @@
           const pos = getComputedStyle(e).position;
           if (pos === 'fixed' || pos === 'sticky') {
             const r = e.getBoundingClientRect();
-            if (Math.abs(r.top - room()) < 2 && r.width > innerWidth * 0.6) return true;
+            if (Math.abs(r.top - room()) < 2 && r.width > innerWidth * 0.6) { pinnedEl = e; return true; }
           }
         }
         break;
@@ -224,7 +267,8 @@
   try {
     nativePort = browser.runtime.connectNative('iris');
     nativePort.onMessage.addListener((m) => {
-      if (m && 'app' in m) apply(!!m.app, m.top || 0);
+      if (m && 'app' in m) { plan = m.bar || plan; apply(!!m.app, m.top || 0); if (veil) place(); }
+      if (m && m.shot) { shot = m.shot; if (veil) place(); }
       if (m && m.needIcon) iconSoon();
     });
   } catch (e) { nativePort = null; }
@@ -293,6 +337,13 @@
   const refit = () => { if (measure()) { restore(); css(); fix(); } };
   document.addEventListener('DOMContentLoaded', () => { refit(); css(); fix(); }, { once: true });
   addEventListener('load', () => { refit(); fix(); frost(); noSafeLater(); }, { once: true });
+  // The site changing its theme colour (a night mode): the status bar follows.
+  new MutationObserver((ms) => {
+    if (!veil) return;
+    for (const m of ms) {
+      if ((m.target && m.target.nodeName === 'META') || [...m.addedNodes].some((n) => n.nodeName === 'META')) { placeSoon(); return; }
+    }
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['content', 'media'] });
   document.addEventListener('DOMContentLoaded', noSafeLater, { once: true });
   addEventListener('orientationchange', () => setTimeout(refit, 300));
   // The phone zooms a page made for computers out once it is laid out, maybe again as wider parts
