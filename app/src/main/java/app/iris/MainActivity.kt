@@ -460,42 +460,173 @@ class MainActivity : Activity() {
     private fun lookSheet() {
         val c = this
         val s = Sheet(c, "外观")
+        // 背景: four tiles, each showing what it gives; the swatches only while 纯色 is picked.
         s.label("背景")
         val kinds = listOf(Look.BG_DEFAULT, Look.BG_WALLPAPER, Look.BG_IMAGE, Look.BG_COLOR)
-        s.choose(listOf("默认", "手机壁纸", "自选图片", "纯色"), kinds.indexOf(Look.bg(c)).coerceAtLeast(0)) { i ->
+        val colorPreview = View(c).apply { setBackgroundColor(Look.color(c)) }
+        val swatchBox = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        pickTiles(s, listOf(
+            "默认" to View(c).apply { setBackgroundColor(Ui.BG) },
+            "壁纸" to FrameLayout(c).apply {
+                setBackgroundColor(0xFFE1E5EC.toInt())
+                addView(Ico.view(c, R.drawable.ic_wallpaper, Ui.FG, 22), FrameLayout.LayoutParams(-1, -1))
+            },
+            "图片" to imagePreview(),
+            "纯色" to colorPreview,
+        ), kinds.indexOf(Look.bg(c)).coerceAtLeast(0)) { i ->
             when (kinds[i]) {
                 Look.BG_IMAGE -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICTURE)
                 Look.BG_COLOR -> { Look.setColor(c, Look.color(c)); applyLook() }
                 else -> { Look.setBg(c, kinds[i]); applyLook() }
             }
+            swatchBox.visibility = if (kinds[i] == Look.BG_COLOR) View.VISIBLE else View.GONE
         }
-        s.label("纯色")
-        val swatches = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-        Look.SWATCHES.forEach { col ->
-            swatches.addView(View(c).apply {
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(col)
-                    setStroke(Ui.dp(c, 1), Ui.LINE)
+        s.box.addView(swatchBox, LinearLayout.LayoutParams(-1, -2))
+        swatchBox.visibility = if (Look.bg(c) == Look.BG_COLOR) View.VISIBLE else View.GONE
+        swatchBox.addView(Ui.text(c, "纯色", 12f, Ui.MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 4) })
+        val dots = Tags.Flow(c, Ui.dp(c, 10)).apply { setPadding(Ui.dp(c, 3), Ui.dp(c, 6), Ui.dp(c, 3), Ui.dp(c, 6)); clipToPadding = false; clipChildren = false }
+        swatchBox.addView(dots, LinearLayout.LayoutParams(-1, -2))
+        val hex = EditText(c).apply {
+            hint = "#RRGGBB"
+            setSingleLine()
+            textSize = 15f
+            background = Ui.round(c, Ui.FIELD, 10)
+            setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 12), 0)
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            visibility = View.GONE
+        }
+        swatchBox.addView(hex, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)).apply { bottomMargin = Ui.dp(c, 4) })
+        fun paintDots() {
+            dots.removeAllViews()
+            val now = Look.color(c)
+            Look.SWATCHES.forEach { col ->
+                val on = Look.bg(c) == Look.BG_COLOR && col == now
+                dots.addView(View(c).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(col)
+                        if (on) setStroke(Ui.dp(c, 3), Ui.ACCENT) else setStroke(Ui.dp(c, 1), Ui.LINE)
+                    }
+                    if (on) foreground = Centered(Ico.of(c, R.drawable.ic_check, if (Color.luminance(col) > 0.5f) Ui.FG else Color.WHITE), Ui.dp(c, 18))
+                    setOnClickListener { Look.setColor(c, col); applyLook(); colorPreview.setBackgroundColor(col); paintDots() }
+                }, android.view.ViewGroup.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32)))
+            }
+            // ＋: a colour of one's own (its box comes up only now).
+            dots.addView(Ico.view(c, R.drawable.ic_add, Ui.FG, 20).apply {
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.FIELD) }
+                setOnClickListener {
+                    hex.visibility = View.VISIBLE
+                    hex.requestFocus()
+                    getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(hex, 0)
                 }
-                setOnClickListener { Look.setColor(c, col); applyLook() }
-            }, LinearLayout.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32)).apply { rightMargin = Ui.dp(c, 10) })
+            }, android.view.ViewGroup.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32)))
         }
-        s.box.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(swatches) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 4); bottomMargin = Ui.dp(c, 4) })
-        val hex = s.field("自选颜色，如 #2B4C7E", "")
-        hex.imeOptions = EditorInfo.IME_ACTION_DONE
+        paintDots()
         hex.setOnEditorActionListener { _, _, _ ->
             val col = runCatching { Color.parseColor(hex.text.toString().trim().let { if (it.startsWith("#")) it else "#$it" }) }.getOrNull()
-            if (col == null) toast("颜色写成 #RRGGBB，比如 #2B4C7E") else { Look.setColor(c, col or 0xFF000000.toInt()); applyLook() }
+            if (col == null) toast("颜色写成 #RRGGBB，比如 #2B4C7E")
+            else { val v = col or 0xFF000000.toInt(); Look.setColor(c, v); applyLook(); colorPreview.setBackgroundColor(v); paintDots() }
             true
         }
+        // 站点排法: four tiles, each a small drawing of the layout.
         s.label("站点排法")
         val layouts = listOf(Look.GRID, Look.strips(1), Look.strips(2), Look.strips(3))
-        s.choose(listOf("图标网格", "横条 · 一行一个", "横条 · 一行两个", "横条 · 一行三个"), layouts.indexOf(Look.layout(c)).coerceAtLeast(0)) { i ->
-            Look.setLayout(c, layouts[i]); render()
-        }
+        pickTiles(s, listOf("网格", "一列", "两列", "三列").mapIndexed { i, name ->
+            name to View(c).apply { setBackgroundColor(Color.WHITE); background = LayoutSketch(c, i) }
+        }, layouts.indexOf(Look.layout(c)).coerceAtLeast(0)) { i -> Look.setLayout(c, layouts[i]); render() }
         s.show()
+    }
+
+    /** 图片's preview: the picked picture, or a picture icon before one is picked. */
+    private fun imagePreview(): View {
+        val c = this
+        val bmp = Look.imageFile(c).takeIf { it.exists() }?.let { f ->
+            runCatching { android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }) }.getOrNull()
+        }
+        return if (bmp != null) ImageView(c).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.CENTER_CROP }
+        else FrameLayout(c).apply { setBackgroundColor(0xFFE1E5EC.toInt()); addView(Ico.view(c, R.drawable.ic_image, Ui.FG, 22), FrameLayout.LayoutParams(-1, -1)) }
+    }
+
+    /**
+     * Tiles to pick one of, four to a row: a preview over a two-character name; the picked one
+     * outlined in the accent colour, a tick in its corner. Returns nothing: [onPick] is told.
+     */
+    private fun pickTiles(s: Sheet, items: List<Pair<String, View>>, chosen: Int, onPick: (Int) -> Unit) {
+        val c = this
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+        val tiles = mutableListOf<FrameLayout>()
+        fun paint(at: Int) = tiles.forEachIndexed { i, t ->
+            val on = i == at
+            t.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = Ui.dp(c, 14).toFloat()
+                setColor(if (on) 0xFFE3F0F5.toInt() else Ui.FIELD)
+                if (on) setStroke(Ui.dp(c, 2), Ui.ACCENT)
+            }
+            t.getChildAt(1).visibility = if (on) View.VISIBLE else View.GONE
+        }
+        items.forEachIndexed { i, (name, preview) ->
+            val col = LinearLayout(c).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(Ui.dp(c, 7), Ui.dp(c, 7), Ui.dp(c, 7), Ui.dp(c, 6))
+            }
+            val frame = FrameLayout(c).apply {
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, Ui.dp(c, 9).toFloat())
+                }
+                clipToOutline = true
+                addView(preview, FrameLayout.LayoutParams(-1, -1))
+            }
+            col.addView(frame, LinearLayout.LayoutParams(-1, Ui.dp(c, 46)).apply { bottomMargin = Ui.dp(c, 5) })
+            col.addView(Ui.text(c, name, 12f, Ui.FG).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2))
+            val tile = FrameLayout(c).apply {
+                clipToOutline = true   // the press ripple stays inside the rounded tile
+                foreground = Ui.ripple(c)
+                addView(col, FrameLayout.LayoutParams(-1, -2))
+                // The tick (child 1).
+                addView(Ico.view(c, R.drawable.ic_check, Color.WHITE, 12).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.ACCENT) }
+                }, FrameLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16), Gravity.TOP or Gravity.END).apply { topMargin = Ui.dp(c, 4); rightMargin = Ui.dp(c, 4) })
+                setOnClickListener { paint(i); onPick(i) }
+            }
+            tiles += tile
+            row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = Ui.dp(c, 8) })
+        }
+        paint(chosen)
+        s.box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 4); bottomMargin = Ui.dp(c, 8) })
+    }
+
+    /** A small drawing of how the sites are laid out: icons in a grid, or bars in 1–3 columns. */
+    private class LayoutSketch(private val c: android.content.Context, private val kind: Int) : android.graphics.drawable.Drawable() {
+        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9DB4CC.toInt() }
+        override fun draw(cv: android.graphics.Canvas) {
+            cv.drawColor(Color.WHITE)
+            val b = bounds
+            val d = c.resources.displayMetrics.density
+            val gap = 3 * d
+            if (kind == 0) {
+                val sz = 10 * d
+                val w = 3 * sz + 2 * gap; val h = 2 * sz + gap
+                val x0 = b.exactCenterX() - w / 2; val y0 = b.exactCenterY() - h / 2
+                for (r in 0 until 2) for (k in 0 until 3) {
+                    val x = x0 + k * (sz + gap); val y = y0 + r * (sz + gap)
+                    cv.drawRoundRect(x, y, x + sz, y + sz, 3 * d, 3 * d, p)
+                }
+            } else {
+                val w = 40 * d; val bh = 7 * d
+                val h = 3 * bh + 2 * gap
+                val x0 = b.exactCenterX() - w / 2; val y0 = b.exactCenterY() - h / 2
+                val cw = (w - (kind - 1) * gap) / kind
+                for (r in 0 until 3) for (k in 0 until kind) {
+                    val x = x0 + k * (cw + gap); val y = y0 + r * (bh + gap)
+                    cv.drawRoundRect(x, y, x + cw, y + bh, 3 * d, 3 * d, p)
+                }
+            }
+        }
+        override fun setAlpha(alpha: Int) { p.alpha = alpha }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) { p.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
     }
 
     // ---- Long press and drag (as a phone's home screen) ----
