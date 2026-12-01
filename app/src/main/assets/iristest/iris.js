@@ -143,11 +143,82 @@
   let pending = 0;
   const later = () => { if (!pending) pending = setTimeout(() => { pending = 0; fix(); if (veil && !veil.isConnected) frost(); }, 200); };
 
+  // No top safe area for the page: GeckoView passes the status bar on as
+  // env(safe-area-inset-top) (in tabs opened after the first; it cannot be told not to), and a
+  // page padding its header by it got the room twice, Iris leaving it too. Every rule (and inline
+  // style) using it gets an overriding copy with it as 0 — the page's own sheets, and those from
+  // other sites (read by the extension: the page itself may not). Pages not using it: nothing.
+  let noSafe = null;
+  let noSafeBusy = false;
+  const SAFE = /env\(\s*safe-area-inset-top\s*(?:,(?:[^()]|\([^()]*\))*)?\)/g;
+  const zeroed = (v) => v.replace(SAFE, '0px');
+  const rulesOf = (list, out, wrap) => {
+    for (const r of list || []) {
+      if (r.cssRules && r.conditionText !== undefined) {
+        const at = r.constructor && /Media/.test(r.constructor.name) ? '@media ' : '@supports ';
+        rulesOf(r.cssRules, out, (t) => wrap(at + r.conditionText + '{' + t + '}'));
+      } else if (r.style && r.selectorText && r.style.cssText.includes('safe-area-inset-top')) {
+        const decl = [];
+        for (let i = 0; i < r.style.length; i++) {
+          const k = r.style[i];
+          const v = r.style.getPropertyValue(k);
+          if (v.includes('safe-area-inset-top')) decl.push(k + ':' + zeroed(v) + '!important');
+        }
+        // Shorthands (padding: env(...) 0) are kept whole by the browser in cssText.
+        const m = r.style.cssText.match(/(^|;)\s*(padding|margin|inset|top)\s*:\s*([^;]*safe-area-inset-top[^;]*)/g) || [];
+        for (const d of m) { const [k, ...v] = d.replace(/^;?\s*/, '').split(':'); decl.push(k.trim() + ':' + zeroed(v.join(':')).replace(/!important/g, '') + '!important'); }
+        if (decl.length) out.push(wrap(r.selectorText + '{' + decl.join(';') + '}'));
+      }
+    }
+  };
+  const noSafeArea = async () => {
+    if (!top || noSafeBusy) return;
+    noSafeBusy = true;
+    try {
+      const out = [];
+      for (const sh of [...document.styleSheets]) {
+        if (sh.ownerNode && sh.ownerNode === noSafe) continue;
+        let rules = null;
+        try { rules = sh.cssRules; } catch (e) { rules = null; }
+        if (!rules && sh.href) {
+          // Another site's sheet: fetched by the extension and read apart.
+          try {
+            const text = await (await fetch(sh.href, { credentials: 'omit' })).text();
+            if (text.includes('safe-area-inset-top')) { const c = new CSSStyleSheet(); c.replaceSync(text); rules = c.cssRules; }
+          } catch (e) { rules = null; }
+        }
+        if (rules) rulesOf(rules, out, (t) => t);
+      }
+      for (const el of document.querySelectorAll('[style*="safe-area-inset-top"]')) {
+        for (let i = 0; i < el.style.length; i++) {
+          const k = el.style[i];
+          const v = el.style.getPropertyValue(k);
+          if (v.includes('safe-area-inset-top')) el.style.setProperty(k, zeroed(v), 'important');
+        }
+      }
+      if (!out.length) { if (noSafe) { noSafe.remove(); noSafe = null; } return; }
+      if (!noSafe) { noSafe = document.createElement('style'); noSafe.id = 'iris-no-safe-top'; }
+      noSafe.textContent = out.join('\n');
+      // Last, so it wins over the page's own (also its !important ones of the same weight).
+      (document.head || document.documentElement).appendChild(noSafe);
+    } finally { noSafeBusy = false; }
+  };
+  let noSafeSoon = 0;
+  const noSafeLater = () => { if (!noSafeSoon) noSafeSoon = setTimeout(() => { noSafeSoon = 0; noSafeArea(); }, 300); };
+  // Sheets the page adds later (pages built by scripts).
+  new MutationObserver((ms) => {
+    if (!top) return;
+    for (const m of ms) for (const n of m.addedNodes) {
+      if (n !== noSafe && (n.nodeName === 'STYLE' || n.nodeName === 'LINK')) { noSafeLater(); return; }
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
   const apply = (on, px) => {
     const next = on ? Math.round(px / (window.devicePixelRatio || 1)) : 0;
     if (next !== top) { restore(); top = next; }
     css();
     fix();
+    if (top) noSafeLater(); else if (noSafe) { noSafe.remove(); noSafe = null; }
   };
 
   try {
@@ -221,7 +292,8 @@
   // The zoom is known once the page is laid out, and again after a turn of the phone.
   const refit = () => { if (measure()) { restore(); css(); fix(); } };
   document.addEventListener('DOMContentLoaded', () => { refit(); css(); fix(); }, { once: true });
-  addEventListener('load', () => { refit(); fix(); frost(); }, { once: true });
+  addEventListener('load', () => { refit(); fix(); frost(); noSafeLater(); }, { once: true });
+  document.addEventListener('DOMContentLoaded', noSafeLater, { once: true });
   addEventListener('orientationchange', () => setTimeout(refit, 300));
   // The phone zooms a page made for computers out once it is laid out, maybe again as wider parts
   // load (often long before 'load' fires): follow that, until the user zooms by hand (two fingers,
