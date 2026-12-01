@@ -97,7 +97,7 @@ class BrowserActivity : Activity() {
         slide = PageSlide(this, root, toolbar,
             pages = { listOf<GeckoSession?>(null) + Tabs.list },
             here = { Tabs.index + 1 },
-            go = { s -> if (s == null) { Tabs.atHome = true; home() } else { Tabs.select(s); show() } },
+            go = { s -> if (s == null) { Tabs.atHome = true; if (Tabs.list.isEmpty()) show() else home() } else { Tabs.select(s); show() } },
             before = { snap() },
         )
         edge = BottomEdge(this, toolbar, slide)
@@ -125,10 +125,15 @@ class BrowserActivity : Activity() {
         val s = Tabs.current
         // The last tab closed (back from it too): back to the home page, not out of the app.
         if (s == null) {
+            // With the cards up, the home card opens itself (it covers the change); then here again.
+            if (slide.busy()) return
             Tabs.atHome = true
             startActivity(android.content.Intent(this, MainActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            // No opening animation (the home page grew in from large, then settled).
+            @Suppress("DEPRECATION") overridePendingTransition(0, 0)
             finish()
+            @Suppress("DEPRECATION") overridePendingTransition(0, 0)
             return
         }
         Tabs.list.forEach { watch(it) }

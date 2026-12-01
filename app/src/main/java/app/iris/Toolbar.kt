@@ -622,7 +622,9 @@ class PageSlide(
             for (j in k until cards.size) cards[j].shift = step()
             if (k >= cards.size && pos > 0) pos -= 1f.coerceAtMost(pos)
             Tabs.close(s)
-            animate(step(), 0f, 200) { v -> for (j in k until cards.size) cards[j].shift = v; place() }
+            // The last tab gone: only the home page is left, so it opens (as if tapped).
+            if (cards.size == 1) openCard(0)
+            else animate(step(), 0f, 200) { v -> for (j in k until cards.size) cards[j].shift = v; place() }
         }) { c.dy = it; place() }
     }
 

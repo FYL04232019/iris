@@ -303,6 +303,10 @@ class MainActivity : Activity() {
                     if (Look.hidesTag(c, sec.tags[i])) Look.blur(p)
                 }
                 val head = FrameLayout(c).apply { addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)) }
+                // How many sites the block has, at the row's end (its ring in the last tag's colour).
+                val (c1, c2) = Tags.colorsOf(sec.tags.last())
+                head.addView(View(c).apply { background = Tags.Count(c, sec.sites.size, c1, c2, light = !busy) },
+                    FrameLayout.LayoutParams(Ui.dp(c, 30), Ui.dp(c, 30), Gravity.END or Gravity.CENTER_VERTICAL))
                 hold(head, Slot(head, section = sec.key), parts) { sectionMenu(sec) }
                 head.clipChildren = false
                 list.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 27); bottomMargin = Ui.dp(c, 6) })
