@@ -396,13 +396,9 @@ class MainActivity : Activity() {
             Look.BG_COLOR -> outer.setBackgroundColor(Look.color(this))
             else -> outer.setBackgroundColor(Ui.BG)
         }
-        busy = when (bg) {
-            Look.BG_WALLPAPER, Look.BG_IMAGE -> true
-            Look.BG_COLOR -> Color.luminance(Look.color(this)) < 0.5f
-            else -> false
-        }
+        busy = Look.busy(this)
         // The search box and ⋯ let the background show a little through them when it is a picture.
-        val field = if (busy) 0xE6FFFFFF.toInt() else Ui.CARD
+        val field = Look.field(this)
         search.background = Ui.round(this, field, 22)
         more.background = Ui.round(this, field, 22)
         tabsBtn.background = Ui.round(this, field, 22)

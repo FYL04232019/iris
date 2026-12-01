@@ -22,6 +22,16 @@ object Look {
 
     private fun prefs(c: Context) = c.getSharedPreferences("look", Context.MODE_PRIVATE)
 
+    /** A picture, the wallpaper or a dark colour behind the home page: its boxes let it show a little through. */
+    fun busy(c: Context) = when (bg(c)) {
+        BG_WALLPAPER, BG_IMAGE -> true
+        BG_COLOR -> android.graphics.Color.luminance(color(c)) < 0.5f
+        else -> false
+    }
+
+    /** The fill of the home page's boxes and of the toolbar (everywhere): 90% white over a busy background, else white. */
+    fun field(c: Context) = if (busy(c)) 0xE6FFFFFF.toInt() else Ui.CARD
+
     fun bg(c: Context) = prefs(c).getString("bg", BG_DEFAULT) ?: BG_DEFAULT
     fun color(c: Context) = prefs(c).getInt("color", Ui.BG)
     fun layout(c: Context) = prefs(c).getString("layout", GRID) ?: GRID

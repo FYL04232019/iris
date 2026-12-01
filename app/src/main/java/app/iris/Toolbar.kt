@@ -46,8 +46,8 @@ class Glyph(private val kind: Kind, color: Int) : Drawable() {
             Kind.MENU -> { for (y in listOf(7f, 12f, 17f)) { p.moveTo(X(4.5f), Y(y)); p.lineTo(X(19.5f), Y(y)) } }
             Kind.TABS -> {
                 c.drawRoundRect(RectF(X(4f), Y(4f), X(20f), Y(20f)), 3 * k, 3 * k, line)
-                val n = if (count > 99) "∞" else count.toString()
-                text.textSize = (if (n.length > 1) 8.5f else 10f) * k
+                val n = if (count > 99) "99+" else count.toString()
+                text.textSize = when (n.length) { 1 -> 10f; 2 -> 8.5f; else -> 6.5f } * k
                 c.drawText(n, X(12f), Y(12f) - (text.descent() + text.ascent()) / 2, text)
                 return
             }
@@ -62,9 +62,10 @@ class Glyph(private val kind: Kind, color: Int) : Drawable() {
 }
 
 /**
- * The bottom toolbar (as Edge's): ← → ＋ [tabs] ≡, 48dp, over the bottom of the screen, behind the
- * gesture bar too. It comes up with a swipe up from the bottom and goes with a tap or a scroll of the
- * page, or a swipe down on it.
+ * The bottom toolbar: ← → ＋ [tabs] ≡ in a floating capsule (44dp, as the home page's search box:
+ * the same fill, 12 from the sides, 8 above the gesture bar), on the home page and on tabs alike.
+ * It comes up with a swipe up from the bottom and goes with a tap or a scroll of the page, or a
+ * swipe down on it.
  */
 class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Unit, onNew: () -> Unit, onTabs: () -> Unit, onMenu: () -> Unit) {
     private val back = Glyph(Glyph.Kind.BACK, Ui.FG)
@@ -72,16 +73,20 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     private val tabs = Glyph(Glyph.Kind.TABS, Ui.FG)
     private val backBtn: View
     private val forwardBtn: View
-    private val h = Ui.dp(a, 48)
+    private val h = Ui.dp(a, 44)
+    private val gap = Ui.dp(a, 8)
 
     val view: LinearLayout = LinearLayout(a).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         isBaselineAligned = false
-        setBackgroundColor(Ui.CARD)
-        elevation = Ui.dp(a, 8).toFloat()
+        elevation = Ui.dp(a, 3).toFloat()
+        clipToOutline = true
         isClickable = true
     }
+
+    /** Its fill follows the home page's look (外观), so it is read again each time it comes up. */
+    private fun paint() { view.background = Ui.round(a, Look.field(a), 22) }
 
     init {
         fun button(d: Drawable, go: () -> Unit): View = View(a).apply {
@@ -94,11 +99,14 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         button(Glyph(Glyph.Kind.PLUS, Ui.FG), onNew)
         button(tabs, onTabs)
         button(Glyph(Glyph.Kind.MENU, Ui.FG), onMenu)
+        paint()
         val root = a.window.decorView as ViewGroup
-        root.addView(view, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        val side = Ui.dp(a, 12)
+        root.addView(view, FrameLayout.LayoutParams(-1, h, Gravity.BOTTOM).apply { leftMargin = side; rightMargin = side; bottomMargin = gap })
         view.setOnApplyWindowInsetsListener { v, insets ->
             val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
-            v.setPadding(0, 0, 0, nav)
+            (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = nav + gap
+            v.requestLayout()
             if (!shown) v.translationY = full()
             insets
         }
@@ -109,7 +117,8 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     var shown = false
         private set
 
-    private fun full() = (view.height.takeIf { it > 0 } ?: (h + view.paddingBottom)).toFloat() + Ui.dp(a, 8)
+    /** From open to out of sight: its height, the room under it and its shadow. */
+    private fun full() = (h + (view.layoutParams as FrameLayout.LayoutParams).bottomMargin + Ui.dp(a, 8)).toFloat()
 
     fun set(canBack: Boolean, canForward: Boolean, count: Int) {
         backBtn.isEnabled = canBack; backBtn.alpha = if (canBack) 1f else 0.35f
@@ -119,6 +128,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
 
     /** Following the finger: [up] px up from hidden. */
     fun drag(up: Float) {
+        if (!shown && view.translationY >= full()) paint()
         view.animate().cancel()
         view.translationY = (full() - up).coerceIn(0f, full())
     }
@@ -128,7 +138,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     /** How far it is up (px). */
     fun pulled() = full() - view.translationY
 
-    fun show() { shown = true; view.animate().translationY(0f).setDuration(160).start() }
+    fun show() { if (!shown && view.translationY >= full()) paint(); shown = true; view.animate().translationY(0f).setDuration(160).start() }
     fun hide() { if (!shown && view.translationY >= full()) return; shown = false; view.animate().translationY(full()).setDuration(160).start() }
 
     fun contains(e: MotionEvent): Boolean {
@@ -275,11 +285,15 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
 }
 
 /**
- * Swiping the page left or right (from the bottom): it follows the finger, its neighbour's picture
- * coming in beside it; let go past a third of the width (or flung): over to the neighbour, else back.
- * With no neighbour on that side it gives a little and comes back. [leftOf]/[rightOf]: the
- * neighbours' pictures (null: none); [toLeft]/[toRight]: going over (the picture stays over the
- * screen a moment, hiding the change).
+ * Swiping the page left or right (from the bottom): the page floats up as a card (90%, rounded,
+ * a shadow under it), its neighbour's picture a card beside it, a gap between; the cards follow the
+ * finger. Let go past a third of the width (or flung): the neighbour comes to the middle and grows
+ * back to the full screen; else the page goes back and grows back. With no neighbour on that side it
+ * gives a little and comes back. [leftOf]/[rightOf]: the neighbours' pictures (null: none);
+ * [toLeft]/[toRight]: going over (the picture stays over the screen a moment, hiding the change).
+ *
+ * The page itself is scaled as it is, live; the cards' rounding, the gap and the shadows are painted
+ * over it (a frame with card-shaped holes): GeckoView's page would not be clipped round otherwise.
  */
 class PageSlide(
     private val a: Activity,
@@ -293,13 +307,24 @@ class PageSlide(
 ) : BottomEdge.Slide {
     private var left: View? = null
     private var right: View? = null
+    private var frame: Frame? = null
+    /** Where the middle card is (px from the middle), and how far floated up (0: full screen, 1: a card). */
     private var at = 0f
+    private var lift = 0f
+    private var anim: android.animation.ValueAnimator? = null
     private val decor get() = a.window.decorView as ViewGroup
     private fun w() = decor.width.toFloat().coerceAtLeast(1f)
+    private fun h() = decor.height.toFloat().coerceAtLeast(1f)
+    private val small = 0.9f
+    private val gap = Ui.dp(a, 14).toFloat()
+    private val radius = Ui.dp(a, 18).toFloat()
+
+    private fun scale() = 1f - (1f - small) * lift
+    /** From one card's middle to the next's. */
+    private fun step() = w() * scale() + gap * lift
 
     private fun put(v: View?): View? {
         v ?: return null
-        v.elevation = Ui.dp(a, 4).toFloat()
         decor.addView(v, decor.indexOfChild(bar.view).coerceAtLeast(0), FrameLayout.LayoutParams(-1, -1))
         return v
     }
@@ -309,19 +334,41 @@ class PageSlide(
         clear()
         left = put(leftOf())
         right = put(rightOf())
-        place(0f)
+        frame = Frame().also { decor.addView(it, decor.indexOfChild(bar.view).coerceAtLeast(0), FrameLayout.LayoutParams(-1, -1)) }
+        at = 0f
+        animate(lift, 1f, 150) { lift = it; place() }
     }
 
-    private fun place(d: Float) {
-        at = d
-        content.translationX = d
-        left?.translationX = d - w()
-        right?.translationX = d + w()
+    private fun place() {
+        val sc = scale()
+        listOf(content to at, left to at - step(), right to at + step()).forEach { (v, x) ->
+            v ?: return@forEach
+            v.pivotX = w() / 2; v.pivotY = h() / 2
+            v.scaleX = sc; v.scaleY = sc
+            v.translationX = x
+        }
+        frame?.invalidate()
     }
 
     override fun move(dx: Float) {
         val free = (dx > 0 && left == null) || (dx < 0 && right == null)
-        place(if (free) dx / 4 else dx)
+        at = if (free) dx / 4 else dx
+        place()
+    }
+
+    private fun animate(from: Float, to: Float, ms: Long, end: (() -> Unit)? = null, update: (Float) -> Unit) {
+        anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(from, to).apply {
+            duration = ms
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { update(it.animatedValue as Float) }
+            if (end != null) addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: android.animation.Animator) { if (!cancelled) end() }
+            })
+            start()
+        }
     }
 
     override fun end(dx: Float, vx: Float) {
@@ -331,30 +378,62 @@ class PageSlide(
             dx < 0 && right != null && (-dx > w() / 3 || vx < -fling) -> -1
             else -> 0
         }
-        android.animation.ValueAnimator.ofFloat(at, dir * w()).apply {
-            duration = 200
-            interpolator = android.view.animation.DecelerateInterpolator()
-            addUpdateListener { place(it.animatedValue as Float) }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (dir == 0) { clear(); return }
-                    val cover = if (dir > 0) left else right
-                    if (dir > 0) toLeft() else toRight()
-                    content.translationX = 0f
-                    (if (dir > 0) right else left)?.let { decor.removeView(it) }
-                    left = null; right = null
-                    cover?.animate()?.alpha(0f)?.setStartDelay(260)?.setDuration(160)?.withEndAction { decor.removeView(cover) }?.start()
-                }
-            })
-            start()
-        }
+        val target = dir * step()
+        animate(at, target, 200, end = {
+            // Then the card in the middle grows back to the full screen.
+            animate(lift, 0f, 160, end = { finish(dir) }) { lift = it; at = dir * step(); place() }
+        }) { at = it; place() }
     }
+
+    private fun finish(dir: Int) {
+        if (dir == 0) { clear(); return }
+        val cover = if (dir > 0) left else right
+        if (dir > 0) toLeft() else toRight()
+        (if (dir > 0) right else left)?.let { decor.removeView(it) }
+        frame?.let { decor.removeView(it) }
+        frame = null; left = null; right = null
+        reset(content)
+        cover?.let { reset(it) }
+        cover?.animate()?.alpha(0f)?.setStartDelay(260)?.setDuration(160)?.withEndAction { decor.removeView(cover) }?.start()
+    }
+
+    private fun reset(v: View) { v.scaleX = 1f; v.scaleY = 1f; v.translationX = 0f }
 
     /** Back to plain (leaving the screen mid-swipe, too). */
     fun clear() {
-        content.translationX = 0f
-        left?.let { decor.removeView(it) }
-        right?.let { decor.removeView(it) }
-        left = null; right = null
+        anim?.cancel(); anim = null
+        lift = 0f; at = 0f
+        reset(content)
+        listOfNotNull(left, right, frame).forEach { decor.removeView(it) }
+        left = null; right = null; frame = null
+    }
+
+    /** Over the cards: the background everywhere but in their rounded shapes, and their shadows. */
+    private inner class Frame : View(a) {
+        private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFC9D6E4.toInt() }
+        private val path = Path()
+        private val r = RectF()
+
+        override fun onDraw(c: Canvas) {
+            if (lift <= 0f) return
+            val sc = scale()
+            val cw = w() * sc; val ch = h() * sc
+            val top = (h() - ch) / 2
+            val rad = radius * lift
+            path.reset()
+            val xs = listOfNotNull(if (left != null) at - step() else null, at, if (right != null) at + step() else null)
+            xs.forEach { x ->
+                val l = (w() - cw) / 2 + x
+                r.set(l, top, l + cw, top + ch)
+                path.addRoundRect(r, rad, rad, Path.Direction.CW)
+            }
+            c.save()
+            c.clipOutPath(path)
+            // The shadows, under the cards' edges.
+            shade.setShadowLayer(Ui.dp(a, 12).toFloat() * lift, 0f, Ui.dp(a, 4).toFloat() * lift, android.graphics.Color.argb((70 * lift).toInt(), 0, 0, 0))
+            c.drawColor(android.graphics.Color.argb((255 * lift).toInt(), 0xC9, 0xD6, 0xE4))
+            c.drawPath(path, shade)
+            c.restore()
+        }
     }
 }
