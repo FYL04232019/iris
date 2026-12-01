@@ -374,8 +374,8 @@ class BrowserActivity : Activity() {
                     .setPrimaryClip(android.content.ClipData.newPlainText("网址", u))
                 android.widget.Toast.makeText(this@BrowserActivity, "已复制", android.widget.Toast.LENGTH_SHORT).show()
             }
-            if (app) row("切到网页模式") { Tabs.setApp(t, false); applyMode(t) }
-            else row("切到原生模式") { Tabs.setApp(t, true); applyMode(t) }
+            if (app) row("网页模式") { Tabs.setApp(t, false); applyMode(t) }
+            else row("原生模式") { Tabs.setApp(t, true); applyMode(t) }
             row("添加到桌面") { Shortcuts.pin(this@BrowserActivity, titles[t] ?: Icons.host(u), u, app) }
             row("历史") { History.sheet(this@BrowserActivity) { u -> Tabs.open(u, Nav.find(u)?.app == true) } }
             row("下载记录") { Downloads.sheet(this@BrowserActivity) }
