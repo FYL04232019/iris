@@ -53,6 +53,7 @@ object Tabs {
         homes -= s
         app[s] = asApp
         urls[s] = url
+        Desktop.prepare(s, url)
         s.loadUri(url)
     }
 
@@ -74,7 +75,7 @@ object Tabs {
         session.open(IrisApp.instance.runtime)
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
         place(session)
-        if (url != null) session.loadUri(url)
+        if (url != null) { Desktop.prepare(session, url); session.loadUri(url) }
         onChange?.invoke()
         return session
     }

@@ -398,6 +398,9 @@ class BrowserActivity : Activity() {
             }
             items += if (app) Sheet.Tile("网页", ic(R.drawable.ic_web)) { Tabs.setApp(t, false); applyMode(t) }
             else Sheet.Tile("原生", ic(R.drawable.ic_app)) { Tabs.setApp(t, true); applyMode(t) }
+            // 电脑版 / 手机版: shows the one a tap switches to; kept for the site.
+            items += if (Desktop.on(t)) Sheet.Tile("手机", ic(R.drawable.ic_phone)) { Desktop.set(c, u, false); Desktop.apply(t, false); t.reload() }
+            else Sheet.Tile("电脑", ic(R.drawable.ic_desktop)) { Desktop.set(c, u, true); Desktop.apply(t, true); t.reload() }
             items += Sheet.Tile("桌面", ic(R.drawable.ic_home_screen)) { Shortcuts.pin(c, titles[t] ?: Icons.host(u), u, app) }
             items += Sheet.Tile("历史", ic(R.drawable.ic_history)) { History.sheet(c) { u -> Tabs.open(u, Nav.find(u)?.app == true) } }
             items += Sheet.Tile("下载", ic(R.drawable.ic_download)) { Downloads.sheet(c) }
@@ -462,6 +465,12 @@ class BrowserActivity : Activity() {
                 val uri = request.uri
                 if (Regex("^https?://[^?#]+\\.user\\.js([?#].*)?$", RegexOption.IGNORE_CASE).matches(uri)) {
                     runOnUiThread { ScriptInstall.fromUrl(this@BrowserActivity, uri) }
+                    return org.mozilla.geckoview.GeckoResult.fromValue(org.mozilla.geckoview.AllowOrDeny.DENY)
+                }
+                // Onto a site wanting the other version (电脑 / 手机): the tab switches, then loads it
+                // anew (so the site is asked as the right kind of browser from its first request).
+                if (uri.startsWith("http") && Desktop.wants(this@BrowserActivity, uri) != Desktop.on(session)) {
+                    runOnUiThread { Desktop.prepare(session, uri); session.loadUri(uri) }
                     return org.mozilla.geckoview.GeckoResult.fromValue(org.mozilla.geckoview.AllowOrDeny.DENY)
                 }
                 return null
