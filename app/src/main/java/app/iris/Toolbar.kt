@@ -285,7 +285,50 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
 }
 
 /**
- * Swiping the page left or right (from the bottom): the page floats up as a card (90%, rounded,
+ * A tap outside the text box being typed in (not on another one): the keyboard goes and the box lets
+ * go of its cursor (the screen itself takes the focus, so it does not jump to the first box).
+ */
+class TapAway(private val a: Activity) {
+    private var box: View? = null
+    private var x0 = 0f
+    private var y0 = 0f
+
+    fun watch(e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                x0 = e.rawX; y0 = e.rawY
+                val f = a.currentFocus as? android.widget.EditText
+                val r = android.graphics.Rect()
+                box = if (f != null && f.getGlobalVisibleRect(r) && !r.contains(e.rawX.toInt(), e.rawY.toInt())) f else null
+            }
+            MotionEvent.ACTION_UP -> {
+                val f = box ?: return
+                box = null
+                val slop = ViewConfiguration.get(a).scaledTouchSlop
+                if (Math.hypot((e.rawX - x0).toDouble(), (e.rawY - y0).toDouble()) > slop) return
+                // After the tap is handled: a tap on another box has moved the focus there.
+                f.post {
+                    if (a.currentFocus !== f) return@post
+                    a.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(f.windowToken, 0)
+                    f.clearFocus()
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> box = null
+        }
+    }
+
+    companion object {
+        /** The screen's own root takes the focus first, so no text box gets it (and the keyboard) unasked. */
+        fun holdFocus(root: View) {
+            root.isFocusable = true
+            root.isFocusableInTouchMode = true
+            root.requestFocus()
+        }
+    }
+}
+
+/**
+ * Swiping the page left or right (from the bottom): the page floats up as a card (80%, rounded,
  * a shadow under it), its neighbour's picture a card beside it, a gap between; the cards follow the
  * finger. Let go past a third of the width (or flung): the neighbour comes to the middle and grows
  * back to the full screen; else the page goes back and grows back. With no neighbour on that side it
@@ -315,7 +358,7 @@ class PageSlide(
     private val decor get() = a.window.decorView as ViewGroup
     private fun w() = decor.width.toFloat().coerceAtLeast(1f)
     private fun h() = decor.height.toFloat().coerceAtLeast(1f)
-    private val small = 0.9f
+    private val small = 0.8f
     private val gap = Ui.dp(a, 14).toFloat()
     private val radius = Ui.dp(a, 18).toFloat()
 

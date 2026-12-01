@@ -53,6 +53,7 @@ class BrowserActivity : Activity() {
                 var u = text.toString().trim()
                 if (!u.contains("://")) u = "https://$u"
                 Tabs.current?.loadUri(u)
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
                 clearFocus()
                 true
             }
@@ -74,6 +75,7 @@ class BrowserActivity : Activity() {
         Ui.fitBars(root, head, 0)
         setContentView(root)
         Ui.darkBarIcons(this)
+        TapAway.holdFocus(root)
 
         grid = TabGrid(this, pick = { Tabs.select(it) }, add = { newTab() })
         toolbar = BottomBar(this,
@@ -146,7 +148,10 @@ class BrowserActivity : Activity() {
     }
 
     // The whole screen is watched for the bottom edge first (the page cannot keep it from us).
+    private val tapAway = TapAway(this)
+
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        tapAway.watch(e)
         val mine = edge.handle(e) { m ->
             val cancel = android.view.MotionEvent.obtain(m).apply { action = android.view.MotionEvent.ACTION_CANCEL }
             super.dispatchTouchEvent(cancel)

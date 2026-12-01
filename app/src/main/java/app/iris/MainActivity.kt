@@ -120,6 +120,7 @@ class MainActivity : Activity() {
         Ui.fitBars(outer, col, col.paddingTop)
         setContentView(outer)
         Ui.darkBarIcons(this)
+        TapAway.holdFocus(outer)
 
         // The bottom toolbar and swipe, as on a tab: this page is the one left of every tab.
         grid = TabGrid(this, pick = { Tabs.select(it); toTabs() }, add = { typeIn() })
@@ -151,6 +152,7 @@ class MainActivity : Activity() {
         tabsBtn.visibility = if (n > 0) View.VISIBLE else View.GONE
         toolbar.set(false, Tabs.current != null, n)
         if (intent.getBooleanExtra("type", false)) { intent.removeExtra("type"); typeIn() }
+        else if (search.hasFocus()) outer.requestFocus()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -477,7 +479,10 @@ class MainActivity : Activity() {
         }
     }
 
+    private val tapAway = TapAway(this)
+
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        tapAway.watch(e)
         when (e.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; pressed = null }
         }
