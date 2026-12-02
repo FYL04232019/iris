@@ -165,9 +165,82 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
             reading = true
             tools.forEach { it.visibility = View.GONE }
             reads.forEach { if (it.parent == null) pill.addView(it) }
+            val kept = a.getSharedPreferences("reader", android.content.Context.MODE_PRIVATE)
+            end = kept.getBoolean("end", false)
+            liftShare = kept.getFloat("lift", 0f)
+            val drag = View.OnTouchListener { v, e -> dragTouch(v, e) }
+            readBtn.setOnTouchListener(drag); pill.setOnTouchListener(drag)
+            val press = View.OnLongClickListener { v -> if (readOpen) false else { dragStart(v); true } }
+            readBtn.setOnLongClickListener(press); pill.setOnLongClickListener(press)
         }
         readLayout(false)
         show()
+        view.post { lift = liftShare * maxLift(); if (shown) view.translationY = openY() }
+    }
+
+    // ---- moving the small capsule: a long press, then it follows the finger; let go: it goes to
+    // the nearer side (left or right), at the height it was let go (both kept, as the speed is). ----
+    private var end = false
+    private var lift = 0f
+    private var liftShare = 0f
+    private var dragging = false
+    private var grabX = 0f
+    private var grabY = 0f
+    private var startLift = 0f
+
+    private fun openY() = -lift
+
+    /** How far up it may go: to just under the status bar. */
+    private fun maxLift(): Float {
+        val root = a.window.decorView
+        val top = root.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+        val bottomMargin = (view.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        return (root.height - top - (h + 2 * pad) - bottomMargin - gap).coerceAtLeast(0).toFloat()
+    }
+
+    private var downX = 0f
+    private var downY = 0f
+
+    private fun dragStart(v: View) {
+        dragging = true
+        v.isPressed = false; pill.isPressed = false
+        grabX = downX; grabY = downY
+        startLift = lift
+        pill.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120).start()
+        pill.elevation = Ui.dp(a, 8).toFloat()
+        v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+    }
+
+    private fun dragTouch(v: View, e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { downX = e.rawX; downY = e.rawY }
+        if (!dragging) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                pill.translationX = e.rawX - grabX
+                lift = (startLift - (e.rawY - grabY)).coerceIn(0f, maxLift())
+                view.translationY = openY()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                v.isPressed = false
+                val w = a.window.decorView.width
+                val nowEnd = e.rawX > w / 2f
+                // From where the finger left it to its side: the jump made up by the translation.
+                val before = pill.left + pill.translationX
+                end = nowEnd
+                readLayout(false)
+                pill.post {
+                    pill.translationX = before - pill.left
+                    pill.animate().translationX(0f).scaleX(1f).scaleY(1f).setDuration(180).start()
+                }
+                pill.elevation = Ui.dp(a, 3).toFloat()
+                val m = maxLift()
+                liftShare = if (m > 0f) lift / m else 0f
+                a.getSharedPreferences("reader", android.content.Context.MODE_PRIVATE).edit()
+                    .putBoolean("end", end).putFloat("lift", liftShare).apply()
+            }
+        }
+        return true
     }
 
     fun readEnd() {
@@ -176,6 +249,13 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         reads.forEach { pill.removeView(it) }
         tools.forEach { it.visibility = View.VISIBLE }
         pill.setOnClickListener(null)
+        pill.setOnLongClickListener(null); pill.setOnTouchListener(null)
+        pill.isLongClickable = false
+        dragging = false
+        pill.translationX = 0f; pill.scaleX = 1f; pill.scaleY = 1f
+        lift = 0f
+        if (shown) view.animate().translationY(0f).setDuration(160).start()
+        tell()
         pill.setPadding(0, 0, 0, 0)
         pill.layoutParams = FrameLayout.LayoutParams(-1, h)
     }
@@ -202,7 +282,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         readLine.visibility = if (open) View.VISIBLE else View.GONE
         readSpeed.visibility = if (open) View.VISIBLE else View.GONE
         readClose.visibility = if (open) View.VISIBLE else View.GONE
-        pill.layoutParams = FrameLayout.LayoutParams(if (open) -1 else -2, h, Gravity.CENTER_HORIZONTAL)
+        pill.layoutParams = FrameLayout.LayoutParams(if (open) -1 else -2, h, if (end) Gravity.END else Gravity.START)
         pill.setOnClickListener(if (open) null else View.OnClickListener { readLayout(true) })
     }
 
@@ -272,7 +352,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     fun drag(up: Float) {
         if (!shown && view.translationY >= full()) paint()
         view.animate().cancel()
-        view.translationY = (full() - up).coerceIn(0f, full())
+        view.translationY = (full() - up).coerceIn(openY(), full())
     }
 
     fun openHeight() = full()
@@ -289,14 +369,15 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     private var space = 0
 
     private fun tell() {
-        val sp = if (shown && !imeUp) h + gap else 0
+        // Reading: the capsule floats over the page (no room made for it).
+        val sp = if (shown && !imeUp && !reading) h + gap else 0
         if (sp != space) { space = sp; onSpace?.invoke(sp) }
     }
 
     fun show() {
         if (!shown && view.translationY >= full()) paint()
         shown = true; up = true
-        view.animate().translationY(0f).setDuration(160).start()
+        view.animate().translationY(openY()).setDuration(160).start()
         tell()
     }
 
@@ -312,7 +393,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         view.animate().cancel()
         if (up) paint()
         shown = up
-        view.translationY = if (up) 0f else full()
+        view.translationY = if (up) openY() else full()
         tell()
     }
 
@@ -411,7 +492,9 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
                 if (slide?.busy() == true) { mode = Mode.NONE; return false }
                 // Under a sheet or the tab list: not ours.
                 if (covered()) { mode = Mode.NONE; return false }
-                onBar = bar.near(e)
+                // Reading: the capsule's touches are its own (tap, long press to move it).
+                if (bar.reading && bar.contains(e)) { mode = Mode.NONE; return false }
+                onBar = !bar.reading && bar.near(e)
                 val bottom = stripBottom()
                 val inStrip = !bar.shown && e.rawY <= bottom && e.rawY >= bottom - Ui.dp(a, 32)
                 val w = a.window.decorView.width
