@@ -505,8 +505,20 @@ class BrowserActivity : Activity() {
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { forwardable[session] = canGoForward; if (session === Tabs.current) runOnUiThread { paintTools() } }
 
             // A link with target=_blank, window.open: a new tab on top, in this tab's mode.
-            override fun onNewSession(session: GeckoSession, uri: String): org.mozilla.geckoview.GeckoResult<GeckoSession> =
-                org.mozilla.geckoview.GeckoResult.fromValue(Tabs.adopt(Tabs.isApp(session)))
+            // Followed from the start (before GeckoView opens it), so none of its first page is missed.
+            override fun onNewSession(session: GeckoSession, uri: String): org.mozilla.geckoview.GeckoResult<GeckoSession> {
+                val t = Tabs.adopt(Tabs.isApp(session))
+                urls[t] = uri
+                watch(t)
+                return org.mozilla.geckoview.GeckoResult.fromValue(t)
+            }
+
+            // The address the tab is at, whenever it changes (a page load, or the page changing it itself).
+            override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
+                if (url.isNullOrEmpty()) return
+                urls[session] = url
+                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar() }
+            }
         }
         t.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStop(session: GeckoSession, success: Boolean) { if (session === shown) { tintSoon(300); main.postDelayed({ tintSoon(0) }, 2000) } }
