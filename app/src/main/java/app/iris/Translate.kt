@@ -107,7 +107,7 @@ object Translate {
             sh.label(label)
             val row = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = Ui.round(a, Ui.FIELD, 12); foreground = Ui.ripple(a); clipToOutline = true
+                background = Ui.round(a, Ui.CARD, 12); foreground = Ui.ripple(a); clipToOutline = true
                 setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 6), 0)
             }
             val v = Ui.text(a, "", 15f, Ui.FG)

@@ -513,7 +513,7 @@ class MainActivity : Activity() {
             hint = "#RRGGBB"
             setSingleLine()
             textSize = 15f
-            background = Ui.round(c, Ui.FIELD, 10)
+            background = Ui.round(c, Ui.CARD, 10)
             setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 12), 0)
             imeOptions = EditorInfo.IME_ACTION_DONE
             visibility = View.GONE
@@ -536,7 +536,7 @@ class MainActivity : Activity() {
             }
             // ＋: a colour of one's own (its box comes up only now).
             dots.addView(Ico.view(c, R.drawable.ic_add, Ui.FG, 20).apply {
-                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.FIELD) }
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.CARD) }
                 setOnClickListener {
                     hex.visibility = View.VISIBLE
                     hex.requestFocus()
@@ -560,7 +560,7 @@ class MainActivity : Activity() {
         // 状态栏 (app mode's status bar colour): its own sheet.
         val bar = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Ui.round(c, Ui.FIELD, 14); foreground = Ui.ripple(c); clipToOutline = true
+            background = Ui.round(c, Ui.CARD, 14); foreground = Ui.ripple(c); clipToOutline = true
             setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 6), 0)
             addView(Ico.view(c, R.drawable.ic_bar, Ui.FG, 22), LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)).apply { rightMargin = Ui.dp(c, 10) })
             addView(Ui.text(c, "状态栏", 14f, Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
@@ -593,7 +593,7 @@ class MainActivity : Activity() {
             val on = i == at
             t.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = Ui.dp(c, 14).toFloat()
-                setColor(if (on) 0xFFE3F0F5.toInt() else Ui.FIELD)
+                setColor(if (on) 0xFFE3F0F5.toInt() else Ui.CARD)
                 if (on) setStroke(Ui.dp(c, 2), Ui.ACCENT)
             }
             t.getChildAt(1).visibility = if (on) View.VISIBLE else View.GONE
@@ -858,7 +858,7 @@ class MainActivity : Activity() {
                 Sheet.Tile("标签", ic(R.drawable.ic_label)) { Tags.manage(c) { render() } },
                 Sheet.Tile("历史", ic(R.drawable.ic_history)) { History.sheet(c) { u -> go(u, Nav.find(u)?.app == true) } },
                 // 隐私遮挡 (before a screenshot): filled while it is on.
-                Sheet.Tile("隐私", ic(R.drawable.ic_privacy), on = Look.veil(c) != Look.VEIL_OFF) { privacySheet() },
+                Sheet.Tile("隐私", ic(R.drawable.ic_privacy), on = Look.veil(c) != Look.VEIL_OFF, onIcon = ic(R.drawable.ic_privacy_on)) { privacySheet() },
                 Sheet.Tile("导入", ic(R.drawable.ic_import)) { importNav() },
                 Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
             ))

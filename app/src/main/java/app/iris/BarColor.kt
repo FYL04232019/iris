@@ -237,7 +237,7 @@ object BarColor {
         frame.addView(red, FrameLayout.LayoutParams(-1, -1).apply { topMargin = Ui.dp(a, 3); bottomMargin = Ui.dp(a, 3) })
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Ui.round(a, Ui.FIELD, 12)
+            background = Ui.round(a, Ui.CARD, 12)
             setPadding(0, 0, Ui.dp(a, 12), 0)
         }
         val handle = Ico.view(a, R.drawable.ic_drag, Ui.MUTED, 20)
@@ -305,7 +305,7 @@ object BarColor {
                         ViewGroup.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 32)))
                 }
                 dots.addView(Ico.view(a, R.drawable.ic_add, Ui.FG, 20).apply {
-                    background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.FIELD) }
+                    background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.CARD) }
                     setOnClickListener { pickColor(a, n) { v -> n = v; paint() } }
                 }, ViewGroup.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 32)))
             }

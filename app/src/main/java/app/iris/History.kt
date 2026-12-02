@@ -137,7 +137,7 @@ object History {
         val host = Icons.host(e.url)
         val bmp = Icons.peek(a, e.url)
         r.addView(if (bmp != null) ImageView(a).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER }
-            else Ui.text(a, host.removePrefix("www.").take(1).uppercase(), 13f, Ui.MUTED, bold = true).apply { gravity = Gravity.CENTER; background = Ui.round(a, Ui.FIELD, 8) },
+            else Ui.text(a, host.removePrefix("www.").take(1).uppercase(), 13f, Ui.MUTED, bold = true).apply { gravity = Gravity.CENTER; background = Ui.round(a, Ui.CARD, 8) },
             LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         col.addView(Ui.text(a, e.title.ifBlank { host }, 14f, Ui.FG).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })

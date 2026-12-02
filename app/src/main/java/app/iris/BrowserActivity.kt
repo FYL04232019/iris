@@ -413,20 +413,22 @@ class BrowserActivity : Activity() {
         return Sheet(this, null).apply {
             head(if (u.startsWith("http")) Icons.peek(c, u) else null, titles[t]?.takeIf { it.isNotBlank() } ?: host, if (titles[t].isNullOrBlank()) "" else host)
             fun ic(res: Int) = c.getDrawable(res)
-            val items = mutableListOf<Sheet.Tile>()
-            // What the page's scripts registered, each with its script's own icon.
+            // What the page's scripts registered, each with its script's own icon: a row of their own, a line under it.
+            val scripts = mutableListOf<Sheet.Tile>()
             menus[t].orEmpty().forEach { m ->
                 val sc = Scripts.list.firstOrNull { it.id == m.script }
-                items += Sheet.Tile(m.name, if (sc?.meta?.icon == null) ic(R.drawable.ic_script) else null,
+                scripts += Sheet.Tile(m.name, if (sc?.meta?.icon == null) ic(R.drawable.ic_script) else null,
                     load = sc?.takeIf { it.meta.icon != null }?.let { s -> { img: android.widget.ImageView -> AppIcons.get(c, s, Ui.dp(c, 22)) { b -> img.setImageBitmap(b) } } }) {
                     runCatching { ports[t]?.postMessage(org.json.JSONObject().put("kind", "menu-run").put("id", m.id)) }
                 }
             }
-            // 翻译 / 原文 (translated now: filled, a tap brings the page back).
+            if (scripts.isNotEmpty()) { tiles(scripts); divider() }
+            val items = mutableListOf<Sheet.Tile>()
+            // 翻译 / 原文 (translated now: in the accent colour, a tap brings the page back).
             items += if (Translate.isOn(t)) Sheet.Tile("原文", ic(R.drawable.ic_translate), on = true) { Translate.sheet(c, t) }
             else Sheet.Tile("翻译", ic(R.drawable.ic_translate)) { Translate.sheet(c, t) }
             // 阅读 (实验功能): the page scrolls itself; filled while it is being read (a tap ends it).
-            if (Lab.on(c)) items += Sheet.Tile("阅读", ic(R.drawable.ic_read), on = reader.session === t) {
+            if (Lab.on(c)) items += Sheet.Tile("阅读", ic(R.drawable.ic_read), on = reader.session === t, onIcon = ic(R.drawable.ic_read_on)) {
                 if (reader.session === t) reader.stop() else reader.start(t)
             }
             items += Sheet.Tile("刷新", ic(R.drawable.ic_refresh)) { t.reload() }

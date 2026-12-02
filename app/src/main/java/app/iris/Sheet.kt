@@ -85,7 +85,8 @@ class Sheet(val a: Activity, title: String?) {
     }.apply {
         orientation = LinearLayout.VERTICAL
         val r = Ui.dp(a, 16).toFloat()
-        background = GradientDrawable().apply { setColor(Ui.CARD); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
+        // The home page's light blue (as Edge's menu: the sheet tinted, white cards on it).
+        background = GradientDrawable().apply { setColor(Ui.BG); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
         setPadding(Ui.dp(a, 16), Ui.dp(a, 8), Ui.dp(a, 16), Ui.dp(a, 12))
         isClickable = true  // taps on the sheet stay on it
     }
@@ -216,32 +217,37 @@ class Sheet(val a: Activity, title: String?) {
      * script's own icon); [danger]: red.
      */
     class Tile(val label: String, val icon: android.graphics.drawable.Drawable?, val danger: Boolean = false,
-               val load: ((android.widget.ImageView) -> Unit)? = null, val on: Boolean = false, val go: () -> Unit)
+               val load: ((android.widget.ImageView) -> Unit)? = null, val on: Boolean = false,
+               val onIcon: android.graphics.drawable.Drawable? = null, val go: () -> Unit)
 
-    /** Items as a grid, [cols] to a row: rounded tiles, the icon over the name (two lines at most). */
+    /**
+     * Items as a grid, [cols] to a row: the icon over the name (two lines at most), on the sheet
+     * itself (no box round each, as Edge's menu; a ripple shows the tap). [Tile.on]: a setting that
+     * is on: its filled icon ([Tile.onIcon], if it has one) and the name in the accent colour.
+     */
     fun tiles(items: List<Tile>, cols: Int = 4) {
         val gap = Ui.dp(a, 8)
         items.chunked(cols).forEach { line ->
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             line.forEachIndexed { k, it ->
-                // [on]: a setting that is on (the tile filled with the accent colour, white on it).
-                val color = if (it.on) Ui.CARD else if (it.danger) Ui.DANGER else Ui.FG
+                val color = if (it.on) Ui.ACCENT else if (it.danger) Ui.DANGER else Ui.FG
                 val tile = LinearLayout(a).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    background = Ui.round(a, if (it.on) Ui.ACCENT else Ui.FIELD, 14)
+                    background = Ui.round(a, Color.TRANSPARENT, 14)
                     clipToOutline = true
                     foreground = Ui.ripple(a)
-                    minimumHeight = Ui.dp(a, 68)
-                    setPadding(Ui.dp(a, 4), Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 8))
+                    minimumHeight = Ui.dp(a, 64)
+                    setPadding(Ui.dp(a, 4), Ui.dp(a, 8), Ui.dp(a, 4), Ui.dp(a, 6))
                     setOnClickListener { _ -> close(); it.go() }
                 }
                 val img = android.widget.ImageView(a).apply {
-                    if (it.icon != null) setImageDrawable(it.icon.mutate().apply { setTint(color) })
+                    val d = (if (it.on) it.onIcon ?: it.icon else it.icon)
+                    if (d != null) setImageDrawable(d.mutate().apply { setTint(color) })
                     it.load?.invoke(this)
                 }
-                tile.addView(img, LinearLayout.LayoutParams(Ui.dp(a, 22), Ui.dp(a, 22)).apply { bottomMargin = Ui.dp(a, 6) })
-                tile.addView(Ui.text(a, it.label, 12f, color).apply {
+                tile.addView(img, LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)).apply { bottomMargin = Ui.dp(a, 6) })
+                tile.addView(Ui.text(a, it.label, 12f, color, bold = it.on).apply {
                     gravity = Gravity.CENTER; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                 }, LinearLayout.LayoutParams(-1, -2))
                 // As tall as its contents (not match_parent: in a row also holding the empty fillers of a short
@@ -249,20 +255,30 @@ class Sheet(val a: Activity, title: String?) {
                 row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { if (k > 0) leftMargin = gap })
             }
             repeat(cols - line.size) { row.addView(View(a), LinearLayout.LayoutParams(0, 0, 1f).apply { leftMargin = gap }) }
-            box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = gap })
+            box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 2) })
         }
     }
 
-    /** A page's heading: its icon (if any), its title on one line, and under it where it is. */
+    /** A thin line between groups (the page's scripts, then the rest). */
+    fun divider() {
+        box.addView(View(a).apply { setBackgroundColor(Ui.LINE) },
+            LinearLayout.LayoutParams(-1, Ui.dp(a, 1)).apply { leftMargin = Ui.dp(a, 6); rightMargin = Ui.dp(a, 6); topMargin = Ui.dp(a, 4); bottomMargin = Ui.dp(a, 6) })
+    }
+
+    /** A page's heading, on a white card: its icon (if any), its title on one line, and under it where it is. */
     fun head(icon: android.graphics.Bitmap?, title: String, sub: String) {
-        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val row = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Ui.round(a, Ui.CARD, 16)
+            setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12))
+        }
         if (icon != null) row.addView(android.widget.ImageView(a).apply {
             setImageBitmap(icon); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, Ui.dp(a, 8).toFloat())
             }
             clipToOutline = true
-        }, LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28)).apply { rightMargin = Ui.dp(a, 12) })
+        }, LinearLayout.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 32)).apply { rightMargin = Ui.dp(a, 12) })
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         col.addView(Ui.text(a, title, 15f, Ui.FG, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         if (sub.isNotBlank()) col.addView(Ui.text(a, sub, 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
@@ -350,7 +366,7 @@ class Sheet(val a: Activity, title: String?) {
             setSingleLine()
             textSize = 15f
             if (uri) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            background = Ui.round(a, Ui.FIELD, 10)
+            background = Ui.round(a, Ui.CARD, 10)
             setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0)
         }
         box.addView(e, LinearLayout.LayoutParams(-1, Ui.dp(a, 44)).apply { topMargin = Ui.dp(a, 4); bottomMargin = Ui.dp(a, 4) })
@@ -383,7 +399,7 @@ class Sheet(val a: Activity, title: String?) {
     private fun paint(row: LinearLayout, at: Int) {
         for (i in 0 until row.childCount) {
             val t = row.getChildAt(i) as TextView
-            t.background = Ui.round(a, if (i == at) Ui.ACCENT else Ui.FIELD, 16)
+            t.background = Ui.round(a, if (i == at) Ui.ACCENT else Ui.CARD, 16)
             t.setTextColor(if (i == at) Ui.CARD else Ui.FG)
         }
     }
