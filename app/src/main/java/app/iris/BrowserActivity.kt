@@ -412,7 +412,7 @@ class BrowserActivity : Activity() {
                 }
             }
             // 翻译 / 原文 (translated now: filled, a tap brings the page back).
-            items += if (Translate.isOn(t)) Sheet.Tile("原文", ic(R.drawable.ic_translate), on = true) { Translate.restore(t) }
+            items += if (Translate.isOn(t)) Sheet.Tile("原文", ic(R.drawable.ic_translate), on = true) { Translate.sheet(c, t) }
             else Sheet.Tile("翻译", ic(R.drawable.ic_translate)) { Translate.sheet(c, t) }
             items += Sheet.Tile("刷新", ic(R.drawable.ic_refresh)) { t.reload() }
             items += Sheet.Tile("复制", ic(R.drawable.ic_copy)) {

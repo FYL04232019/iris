@@ -21,17 +21,59 @@ object Translate {
     /** Translated now (a pair asked for, the page changed). */
     fun isOn(s: GeckoSession) = state[s]?.let { it.requestedTranslationPair != null && it.hasVisibleChange } == true
 
+    // ---- Always translating: by site (its domain, as 电脑版 keeps it) and by language ----
+
+    private fun prefs(c: Context) = c.getSharedPreferences("translate", Context.MODE_PRIVATE)
+
+    private fun host(url: String?): String? =
+        runCatching { android.net.Uri.parse(url ?: return null).host }.getOrNull()?.lowercase()?.removePrefix("www.")?.takeIf { it.isNotEmpty() }
+    private fun base(tag: String?) = tag?.substringBefore('-')?.lowercase()
+
+    /** This site always translated: from → to (null: not). */
+    fun siteRule(c: Context, url: String?): Pair<String, String>? =
+        host(url)?.let { prefs(c).getString("site.$it", null) }?.split('|')?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
+    fun setSiteRule(c: Context, url: String?, pair: Pair<String, String>?) {
+        val h = host(url) ?: return
+        prefs(c).edit().apply { if (pair == null) remove("site.$h") else putString("site.$h", pair.first + "|" + pair.second) }.apply()
+    }
+    /** Pages in this language always translated: to (null: not). */
+    fun langRule(c: Context, from: String?): String? = base(from)?.let { prefs(c).getString("lang.$it", null) }
+    fun setLangRule(c: Context, from: String?, to: String?) {
+        val b = base(from) ?: return
+        prefs(c).edit().apply { if (to == null) remove("lang.$b") else putString("lang.$b", to) }.apply()
+    }
+
+    /** The page each tab was last translated (or shown as is) on by itself: once per page. */
+    private val autoDone = java.util.WeakHashMap<GeckoSession, String>()
+
     fun watch(s: GeckoSession) {
         s.translationsSessionDelegate = object : TranslationsController.SessionTranslation.Delegate {
             override fun onTranslationStateChange(session: GeckoSession, translationState: TranslationsController.SessionTranslation.TranslationState?) {
-                if (translationState == null) state.remove(session) else state[session] = translationState
+                if (translationState == null) { state.remove(session); return }
+                state[session] = translationState
+                auto(session, translationState)
             }
         }
     }
 
-    fun restore(s: GeckoSession) { s.sessionTranslation?.restoreOriginalPage() }
+    /** A page whose site, or else whose language, is always translated: translated as it opens. */
+    private fun auto(s: GeckoSession, st: TranslationsController.SessionTranslation.TranslationState) {
+        if (st.requestedTranslationPair != null) return
+        val doc = st.detectedLanguages?.docLangTag ?: return
+        val url = Tabs.urls[s] ?: return
+        if (autoDone[s] == url) return
+        val c = IrisApp.instance
+        val pair = siteRule(c, url) ?: langRule(c, doc)?.let { doc to it } ?: return
+        if (base(pair.first) == base(pair.second)) return
+        autoDone[s] = url
+        s.sessionTranslation?.translate(pair.first, pair.second, null)
+    }
 
-    private fun prefs(c: Context) = c.getSharedPreferences("translate", Context.MODE_PRIVATE)
+    /** 显示原文: this page only (it is not translated by itself again until it is opened anew). */
+    fun restore(s: GeckoSession) {
+        Tabs.urls[s]?.let { autoDone[s] = it }
+        s.sessionTranslation?.restoreOriginalPage()
+    }
 
     private fun toast(a: Activity, t: String) = a.runOnUiThread { android.widget.Toast.makeText(a, t, android.widget.Toast.LENGTH_SHORT).show() }
 
@@ -76,10 +118,20 @@ object Translate {
             sh.box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 44)))
             return v to note
         }
+        val url = Tabs.urls[s]
+        // Translated already (原文): the pair it was done with; the sheet then offers 显示原文.
+        val done = state[s]?.requestedTranslationPair?.takeIf { isOn(s) }
+        done?.fromLanguage?.let { f -> match(from, f)?.let { src = it } }
+        done?.toLanguage?.let { t -> match(to, t)?.let { dst = it } }
         val (srcView, srcNote) = select("原文")
         val (dstView, _) = select("译成")
         val size = Ui.text(a, "", 12f, Ui.MUTED)
         sh.box.addView(size, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 12) })
+        // Always: this site; pages in this language. Set as they are (when translated) or on 翻译.
+        val siteSw = sh.toggle("总是翻译这个站", siteRule(a, url) != null) { on -> if (done != null) setSiteRule(a, url, if (on) src.code to dst.code else null) }
+        lateinit var langLabel: TextView
+        val langSw = sh.toggle("", langRule(a, src.code) != null) { on -> if (done != null) setLangRule(a, src.code, if (on) dst.code else null) }
+        langLabel = ((langSw.parent as LinearLayout).getChildAt(0) as TextView)
         val go = Ui.text(a, "翻译", 15f, Ui.ACCENT, bold = true).apply { setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 4), 0); gravity = Gravity.CENTER }
         val cancel = Ui.text(a, "取消", 15f, Ui.MUTED).apply { setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0); gravity = Gravity.CENTER }
         val buttons = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
@@ -88,11 +140,13 @@ object Translate {
         sh.box.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 8) })
 
         fun paint() {
+            langLabel.text = "总是翻译 ${name(src)} 页面"
             srcView.text = name(src)
             srcNote.text = if (match(from, found)?.code == src.code) "自动识别" else ""
             dstView.text = name(dst)
             size.visibility = View.GONE
-            go.text = "翻译"
+            go.text = if (done != null) "显示原文" else "翻译"
+            if (done != null) return
             val pair = src to dst
             TranslationsController.RuntimeTranslation.checkPairDownloadSize(src.code, dst.code).accept({ bytes ->
                 a.runOnUiThread {
@@ -106,10 +160,17 @@ object Translate {
                 }
             }, { null })
         }
-        (srcView.parent as View).setOnClickListener { choose(a, "原文", from, src.code) { src = it; paint() } }
-        (dstView.parent as View).setOnClickListener { choose(a, "译成", to, dst.code) { dst = it; prefs(a).edit().putString("to", it.code).apply(); paint() } }
+        if (done == null) {
+            (srcView.parent as View).setOnClickListener { choose(a, "原文", from, src.code) { src = it; langSw.set(langRule(a, it.code) != null); paint() } }
+            (dstView.parent as View).setOnClickListener { choose(a, "译成", to, dst.code) { dst = it; prefs(a).edit().putString("to", it.code).apply(); paint() } }
+        } else {
+            (srcView.parent as View).alpha = 0.6f; (dstView.parent as View).alpha = 0.6f
+        }
         cancel.setOnClickListener { sh.close() }
         go.setOnClickListener {
+            if (done != null) { sh.close(); restore(s); return@setOnClickListener }
+            setSiteRule(a, url, if (siteSw.on) src.code to dst.code else null)
+            setLangRule(a, src.code, if (langSw.on) dst.code else null)
             prefs(a).edit().putString("to", dst.code).apply()
             sh.close()
             if (src.code.substringBefore('-').equals(dst.code.substringBefore('-'), true)) { toast(a, "原文和译成是同一种语言"); return@setOnClickListener }
