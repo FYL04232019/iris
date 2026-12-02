@@ -217,8 +217,7 @@ object BarColor {
                     setStroke(Ui.dp(a, 1), Ui.MUTED, Ui.dp(a, 5).toFloat(), Ui.dp(a, 4).toFloat())
                 }
                 foreground = Ui.ripple(a)
-                addView(Ico.view(a, R.drawable.ic_add, Ui.ACCENT, 20), LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
-                addView(Ui.text(a, "规则", 14f, Ui.ACCENT))
+                addView(Ico.view(a, R.drawable.ic_add, Ui.ACCENT, 22), LinearLayout.LayoutParams(Ui.dp(a, 26), Ui.dp(a, 26)))
                 setOnClickListener { edit(a, part, null) { r -> val now = rules(a, part); now += r; setRules(a, part, now); paint() } }
             }
             body.addView(add, LinearLayout.LayoutParams(-1, Ui.dp(a, 40)).apply { topMargin = Ui.dp(a, 6); bottomMargin = Ui.dp(a, 4) })

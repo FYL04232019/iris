@@ -411,6 +411,9 @@ class BrowserActivity : Activity() {
                     runCatching { ports[t]?.postMessage(org.json.JSONObject().put("kind", "menu-run").put("id", m.id)) }
                 }
             }
+            // 翻译 / 原文 (translated now: filled, a tap brings the page back).
+            items += if (Translate.isOn(t)) Sheet.Tile("原文", ic(R.drawable.ic_translate), on = true) { Translate.restore(t) }
+            else Sheet.Tile("翻译", ic(R.drawable.ic_translate)) { Translate.sheet(this, t) }
             items += Sheet.Tile("刷新", ic(R.drawable.ic_refresh)) { t.reload() }
             items += Sheet.Tile("复制", ic(R.drawable.ic_copy)) {
                 getSystemService(android.content.ClipboardManager::class.java)
@@ -480,6 +483,7 @@ class BrowserActivity : Activity() {
     private fun watch(t: GeckoSession) {
         if (!watched.add(t)) return
         if (!urls.containsKey(t)) urls[t] = ""
+        Translate.watch(t)
         t.navigationDelegate = object : GeckoSession.NavigationDelegate {
             // A .user.js link: offered for installing instead of shown as text.
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
