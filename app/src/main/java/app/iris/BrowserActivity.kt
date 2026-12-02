@@ -26,6 +26,7 @@ class BrowserActivity : Activity() {
     private lateinit var toolbar: BottomBar
     private lateinit var edge: BottomEdge
     private lateinit var slide: PageSlide
+    private lateinit var reader: Reader
     private lateinit var grid: TabGrid
     private var shown: GeckoSession? = null
 
@@ -85,6 +86,7 @@ class BrowserActivity : Activity() {
             onTabs = { openGrid() },
             onMenu = { pageMenu()?.show() },
         )
+        reader = Reader(this, toolbar) { s, m -> runCatching { ports[s]?.postMessage(m) } }
         // While the toolbar is up, the page still runs under it, told how much of its bottom is
         // covered: its bottom bars and its end come up above the toolbar (as with Firefox's own).
         toolbar.onSpace = { space ->
@@ -146,6 +148,8 @@ class BrowserActivity : Activity() {
             return
         }
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
+        // 阅读 is the tab's that was on screen: another tab ends it.
+        reader.session?.let { if (it !== s) reader.stop() }
         shown = s
         val app = Tabs.isApp(s)
         applyMode(s)
@@ -173,6 +177,7 @@ class BrowserActivity : Activity() {
 
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
         tapAway.watch(e)
+        reader.touch(e)
         val mine = edge.handle(e) { m ->
             val cancel = android.view.MotionEvent.obtain(m).apply { action = android.view.MotionEvent.ACTION_CANCEL }
             super.dispatchTouchEvent(cancel)
@@ -374,6 +379,12 @@ class BrowserActivity : Activity() {
                         }
                         // 状态栏 → 截图: the screen just under the status bar, averaged, once the page has loaded.
                         if (m.optString("kind") == "shot") { runOnUiThread { shotUnderBar(t, port) }; return }
+                        // 阅读: how the page's reading goes (reader.js).
+                        if (m.optString("kind") == "read") {
+                            val st = m.optString("state"); val p = m.optInt("pct", -1)
+                            runOnUiThread { reader.onPage(t, st, p) }
+                            return
+                        }
                         if (m.optString("kind") == "menu") {
                             val items = m.optJSONArray("items") ?: org.json.JSONArray()
                             menus[t] = (0 until items.length()).map { i ->
@@ -384,7 +395,7 @@ class BrowserActivity : Activity() {
                     }
 
                     override fun onDisconnect(port: org.mozilla.geckoview.WebExtension.Port) {
-                        if (ports[t] === port) { ports.remove(t); menus.remove(t) }
+                        if (ports[t] === port) { ports.remove(t); menus.remove(t); runOnUiThread { reader.gone(t) } }
                     }
                 })
                 runOnUiThread { tellPage(t) }
@@ -414,6 +425,10 @@ class BrowserActivity : Activity() {
             // 翻译 / 原文 (translated now: filled, a tap brings the page back).
             items += if (Translate.isOn(t)) Sheet.Tile("原文", ic(R.drawable.ic_translate), on = true) { Translate.sheet(c, t) }
             else Sheet.Tile("翻译", ic(R.drawable.ic_translate)) { Translate.sheet(c, t) }
+            // 阅读 (实验功能): the page scrolls itself; filled while it is being read (a tap ends it).
+            if (Lab.on(c)) items += Sheet.Tile("阅读", ic(R.drawable.ic_read), on = reader.session === t) {
+                if (reader.session === t) reader.stop() else reader.start(t)
+            }
             items += Sheet.Tile("刷新", ic(R.drawable.ic_refresh)) { t.reload() }
             items += Sheet.Tile("复制", ic(R.drawable.ic_copy)) {
                 getSystemService(android.content.ClipboardManager::class.java)

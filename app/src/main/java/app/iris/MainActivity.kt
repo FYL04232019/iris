@@ -862,7 +862,17 @@ class MainActivity : Activity() {
                 Sheet.Tile("导入", ic(R.drawable.ic_import)) { importNav() },
                 Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
             ))
-            foot("Iris " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
+            // The version; tapped five times in a row: 实验功能 on (or off again), marked after it.
+            val ver = "Iris " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+            fun verText() = ver + if (Lab.on(c)) " · 实验" else ""
+            var taps = 0
+            var last = 0L
+            foot(verText()).setOnClickListener { v ->
+                val now = android.os.SystemClock.uptimeMillis()
+                taps = if (now - last < 600) taps + 1 else 1
+                last = now
+                if (taps >= 5) { taps = 0; Lab.set(c, !Lab.on(c)); (v as TextView).text = verText() }
+            }
         }.show()
     }
 

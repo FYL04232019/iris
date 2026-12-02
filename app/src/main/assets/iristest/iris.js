@@ -280,8 +280,12 @@
       if (m && 'app' in m) { plan = m.bar || plan; apply(!!m.app, m.top || 0); if (veil) place(); }
       if (m && m.shot) { shot = m.shot; if (veil) place(); }
       if (m && m.needIcon) iconSoon();
+      if (m && m.read && reader) reader(m);
     });
   } catch (e) { nativePort = null; }
+  // 阅读 (reader.js): the app's toolbar drives it.
+  const reader = nativePort && globalThis.__irisReader
+    ? globalThis.__irisReader((x) => { try { nativePort.postMessage(x); } catch (e) { /* gone */ } }) : null;
 
   // The site's icon for the home page, taken here, in the page: Iris fetching it on its own is
   // turned away by sites behind a check (Cloudflare and the like), the page itself is past it.

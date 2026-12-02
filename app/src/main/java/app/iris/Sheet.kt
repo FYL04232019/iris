@@ -331,9 +331,9 @@ class Sheet(val a: Activity, title: String?) {
     }
 
     /** A small line in the middle (the version). */
-    fun foot(text: String) {
-        box.addView(Ui.text(a, text, 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 4) })
-    }
+    fun foot(text: String): TextView =
+        Ui.text(a, text, 11f, Ui.MUTED).apply { gravity = Gravity.CENTER }
+            .also { box.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 4) }) }
 
     fun note(text: String) {
         box.addView(Ui.text(a, text, 13f, Ui.MUTED), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
