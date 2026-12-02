@@ -17,11 +17,8 @@ object Ui {
     val DANGER = Color.parseColor("#B3261E")
     val LINE = Color.parseColor("#C9CDD8")
     val FIELD = Color.parseColor("#EEF2F8")
-    /** A sheet's ground (as SiteFlow's light page): white cards on it, lifted a little. */
+    /** A sheet's ground: white cards on it (no shadow). */
     val SHEET = Color.parseColor("#EEF1F5")
-
-    /** A card lifted off a sheet: a low height, so a soft shadow under it. */
-    fun lift(v: android.view.View) { v.elevation = dp(v.context, 2).toFloat() }
 
     fun dp(c: Context, v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()

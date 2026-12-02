@@ -222,14 +222,13 @@ class Sheet(val a: Activity, title: String?) {
                val onIcon: android.graphics.drawable.Drawable? = null, val go: () -> Unit)
 
     /**
-     * Items as a grid, [cols] to a row: white cards lifted off the sheet, the icon over the name (two
+     * Items as a grid, [cols] to a row: white cards on the sheet (no shadow), the icon over the name (two
      * lines at most). [Tile.on]: a setting that is on: the card filled with the accent colour, its
      * filled icon ([Tile.onIcon], if it has one) and the name in white.
      */
     fun tiles(items: List<Tile>, cols: Int = 4) {
         val gap = Ui.dp(a, 8)
         items.chunked(cols).forEach { line ->
-            // Room round the cards for their shadows.
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; clipChildren = false; clipToPadding = false }
             line.forEachIndexed { k, it ->
                 val color = if (it.on) Ui.CARD else if (it.danger) Ui.DANGER else Ui.FG
@@ -238,7 +237,6 @@ class Sheet(val a: Activity, title: String?) {
                     gravity = Gravity.CENTER
                     background = Ui.round(a, if (it.on) Ui.ACCENT else Ui.CARD, 20)
                     clipToOutline = true
-                    Ui.lift(this)
                     foreground = Ui.ripple(a)
                     minimumHeight = Ui.dp(a, 68)
                     setPadding(Ui.dp(a, 4), Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 8))
@@ -273,7 +271,6 @@ class Sheet(val a: Activity, title: String?) {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = Ui.round(a, Ui.CARD, 22)
-            Ui.lift(this)
             setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12))
         }
         if (icon != null) row.addView(android.widget.ImageView(a).apply {
