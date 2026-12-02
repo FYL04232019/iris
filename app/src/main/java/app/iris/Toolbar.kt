@@ -174,8 +174,9 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
             readBtn.setOnLongClickListener(press); pill.setOnLongClickListener(press)
         }
         readLayout(false)
+        // Where it was left (before it comes up: the rise must end there, not be moved after).
+        lift = liftShare * maxLift()
         show()
-        view.post { lift = liftShare * maxLift(); if (shown) view.translationY = openY() }
     }
 
     // ---- moving the small capsule: a long press, then it follows the finger; let go: it goes to
