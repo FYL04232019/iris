@@ -85,10 +85,11 @@ class Sheet(val a: Activity, title: String?) {
     }.apply {
         orientation = LinearLayout.VERTICAL
         val r = Ui.dp(a, 16).toFloat()
-        // The home page's light blue (as Edge's menu: the sheet tinted, white cards on it).
-        background = GradientDrawable().apply { setColor(Ui.BG); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
+        // As SiteFlow's light pages: a light grey-blue ground, white cards lifted on it.
+        background = GradientDrawable().apply { setColor(Ui.SHEET); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
         setPadding(Ui.dp(a, 16), Ui.dp(a, 8), Ui.dp(a, 16), Ui.dp(a, 12))
         isClickable = true  // taps on the sheet stay on it
+        clipChildren = false
     }
     private val base = Ui.dp(a, 12)
     private var closing: (() -> Unit)? = null
@@ -221,24 +222,26 @@ class Sheet(val a: Activity, title: String?) {
                val onIcon: android.graphics.drawable.Drawable? = null, val go: () -> Unit)
 
     /**
-     * Items as a grid, [cols] to a row: the icon over the name (two lines at most), on the sheet
-     * itself (no box round each, as Edge's menu; a ripple shows the tap). [Tile.on]: a setting that
-     * is on: its filled icon ([Tile.onIcon], if it has one) and the name in the accent colour.
+     * Items as a grid, [cols] to a row: white cards lifted off the sheet, the icon over the name (two
+     * lines at most). [Tile.on]: a setting that is on: the card filled with the accent colour, its
+     * filled icon ([Tile.onIcon], if it has one) and the name in white.
      */
     fun tiles(items: List<Tile>, cols: Int = 4) {
         val gap = Ui.dp(a, 8)
         items.chunked(cols).forEach { line ->
-            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
+            // Room round the cards for their shadows.
+            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; clipChildren = false; clipToPadding = false }
             line.forEachIndexed { k, it ->
-                val color = if (it.on) Ui.ACCENT else if (it.danger) Ui.DANGER else Ui.FG
+                val color = if (it.on) Ui.CARD else if (it.danger) Ui.DANGER else Ui.FG
                 val tile = LinearLayout(a).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    background = Ui.round(a, Color.TRANSPARENT, 14)
+                    background = Ui.round(a, if (it.on) Ui.ACCENT else Ui.CARD, 20)
                     clipToOutline = true
+                    Ui.lift(this)
                     foreground = Ui.ripple(a)
-                    minimumHeight = Ui.dp(a, 64)
-                    setPadding(Ui.dp(a, 4), Ui.dp(a, 8), Ui.dp(a, 4), Ui.dp(a, 6))
+                    minimumHeight = Ui.dp(a, 68)
+                    setPadding(Ui.dp(a, 4), Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 8))
                     setOnClickListener { _ -> close(); it.go() }
                 }
                 val img = android.widget.ImageView(a).apply {
@@ -255,21 +258,22 @@ class Sheet(val a: Activity, title: String?) {
                 row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { if (k > 0) leftMargin = gap })
             }
             repeat(cols - line.size) { row.addView(View(a), LinearLayout.LayoutParams(0, 0, 1f).apply { leftMargin = gap }) }
-            box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 2) })
+            box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = gap })
         }
     }
 
     /** A thin line between groups (the page's scripts, then the rest). */
     fun divider() {
         box.addView(View(a).apply { setBackgroundColor(Ui.LINE) },
-            LinearLayout.LayoutParams(-1, Ui.dp(a, 1)).apply { leftMargin = Ui.dp(a, 6); rightMargin = Ui.dp(a, 6); topMargin = Ui.dp(a, 4); bottomMargin = Ui.dp(a, 6) })
+            LinearLayout.LayoutParams(-1, Ui.dp(a, 1)).apply { leftMargin = Ui.dp(a, 6); rightMargin = Ui.dp(a, 6); topMargin = Ui.dp(a, 2); bottomMargin = Ui.dp(a, 10) })
     }
 
     /** A page's heading, on a white card: its icon (if any), its title on one line, and under it where it is. */
     fun head(icon: android.graphics.Bitmap?, title: String, sub: String) {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Ui.round(a, Ui.CARD, 16)
+            background = Ui.round(a, Ui.CARD, 22)
+            Ui.lift(this)
             setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12))
         }
         if (icon != null) row.addView(android.widget.ImageView(a).apply {
