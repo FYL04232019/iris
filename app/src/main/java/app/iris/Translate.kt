@@ -115,7 +115,7 @@ object Translate {
             if (src.code.substringBefore('-').equals(dst.code.substringBefore('-'), true)) { toast(a, "原文和译成是同一种语言"); return@setOnClickListener }
             val t = s.sessionTranslation ?: run { toast(a, "这个页面翻译不了"); return@setOnClickListener }
             toast(a, if (go.text == "下载并翻译") "正在下载模型并翻译…" else "正在翻译…")
-            t.translate(src.code, dst.code, null).accept({ }, { e -> toast(a, "翻译失败：" + (e.message ?: "")); null })
+            t.translate(src.code, dst.code, null).accept({ }, { e -> toast(a, "翻译失败：" + (e?.message ?: "")); null })
         }
         paint()
         sh.show()
