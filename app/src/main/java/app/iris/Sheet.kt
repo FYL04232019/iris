@@ -266,12 +266,11 @@ class Sheet(val a: Activity, title: String?) {
             LinearLayout.LayoutParams(-1, Ui.dp(a, 1)).apply { leftMargin = Ui.dp(a, 6); rightMargin = Ui.dp(a, 6); topMargin = Ui.dp(a, 2); bottomMargin = Ui.dp(a, 10) })
     }
 
-    /** A page's heading, on a white card: its icon (if any), its title on one line, and under it where it is. */
+    /** A page's heading, on the sheet itself (no card): its icon (if any), its title on one line, and under it where it is. */
     fun head(icon: android.graphics.Bitmap?, title: String, sub: String) {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Ui.round(a, Ui.CARD, 22)
-            setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12))
+            setPadding(Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4))
         }
         if (icon != null) row.addView(android.widget.ImageView(a).apply {
             setImageBitmap(icon); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
