@@ -16,7 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The status bar's colour in app mode (外观 → 状态栏 → 颜色): where it is taken from, the ways in
+ * The status bar's colour in app mode (外观 → 颜色): where it is taken from, the ways in
  * the user's order, each on or off (默认; the first that gives one wins), and exceptions by site
  * (例外: a domain, * for anything, and one way). The page's script (iris.js) works it out; the app
  * tells it the plan for the page's address and paints the strip it says.
@@ -33,7 +33,7 @@ object BarColor {
         fun on(k: String) = onAtFirst.contains(k)
     }
     val COLOUR = Part("", "颜色", listOf(THEME, HEADER, BODY, SHOT, FIXED),
-        mapOf(THEME to "主题色", HEADER to "顶栏", BODY to "网页背景", SHOT to "截图", FIXED to "固定色"), setOf(THEME, HEADER, BODY), HEADER)
+        mapOf(THEME to "主题色", HEADER to "顶栏", BODY to "网页背景", SHOT to "取色", FIXED to "固定色"), setOf(THEME, HEADER, BODY), HEADER)
 
     /** An exception: a domain → one way; [n]: the colour (固定色). */
     class Rule(var pattern: String, var source: String, var n: Int)
@@ -72,11 +72,6 @@ object BarColor {
     fun setRules(c: Context, part: Part, r: List<Rule>) = prefs(c).edit().putString(part.p + "rules",
         JSONArray().apply { r.forEach { put(JSONObject().put("p", it.pattern).put("s", it.source).put("c", it.n)) } }.toString()).apply()
 
-    /** 例外 unfolded (each part's own), and each part unfolded. */
-    fun open(c: Context, part: Part) = prefs(c).getBoolean(part.p + "open", false)
-    fun setOpen(c: Context, part: Part, v: Boolean) = prefs(c).edit().putBoolean(part.p + "open", v).apply()
-    fun shown(c: Context, part: Part) = prefs(c).getBoolean("part." + part.title, true)
-    fun setShown(c: Context, part: Part, v: Boolean) = prefs(c).edit().putBoolean("part." + part.title, v).apply()
 
     /** A domain pattern (* for anything) against a host, with or without its "www.". */
     fun matches(pattern: String, host: String): Boolean {
@@ -101,83 +96,180 @@ object BarColor {
         return o
     }
 
-    // ---- The sheet ----
+    // ---- In 外观: 颜色, a row of cards (as 背景 and 布局), sliding sideways when they do not fit ----
 
-    fun sheet(a: Activity) {
-        val s = Sheet(a, "状态栏")
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        // Tall with many exceptions: it scrolls (at most most of the screen).
+    /**
+     * The ways as cards, each a small picture of where the colour is taken from. A tap turns one on
+     * or off (固定色, on: its colour); the ones on are numbered in the order they are tried; a long
+     * press, then a drag along the row, moves one. Last, 例外 (＋, its count): its own sheet.
+     */
+    fun row(a: Activity): View {
+        val gap = Ui.dp(a, 8)
+        val w = (a.resources.displayMetrics.widthPixels - Ui.dp(a, 32) - 3 * gap) / 4
+        val scroll = android.widget.HorizontalScrollView(a).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipChildren = false
+        }
+        val line = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
+        scroll.addView(line)
+        class Card(val key: String, val view: FrameLayout, val badge: TextView, val pic: FrameLayout)
+        val cards = mutableListOf<Card>()
+
+        fun picture(k: String): View = when (k) {
+            THEME -> sketch(a, 0xFF7C3AED.toInt(), Ui.dp(a, 10), Color.WHITE)
+            HEADER -> sketch(a, 0xFF1E88E5.toInt(), Ui.dp(a, 14), Color.WHITE)
+            BODY -> sketch(a, 0xFFF5EEDC.toInt(), 0, 0xFFF5EEDC.toInt())
+            SHOT -> FrameLayout(a).apply {
+                setBackgroundColor(0xFFE1E5EC.toInt())
+                addView(Ico.view(a, R.drawable.ic_colorize, Ui.FG, 22), FrameLayout.LayoutParams(-1, -1))
+            }
+            else -> View(a).apply { setBackgroundColor(fixed(a)) }
+        }
+        fun card(name: String, pic: View): Triple<FrameLayout, TextView, FrameLayout> {
+            val col = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(Ui.dp(a, 7), Ui.dp(a, 7), Ui.dp(a, 7), Ui.dp(a, 6))
+            }
+            val frame = FrameLayout(a).apply {
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, Ui.dp(a, 9).toFloat())
+                }
+                clipToOutline = true
+                addView(pic, FrameLayout.LayoutParams(-1, -1))
+            }
+            col.addView(frame, LinearLayout.LayoutParams(-1, Ui.dp(a, 46)).apply { bottomMargin = Ui.dp(a, 5) })
+            col.addView(Ui.text(a, name, 12f, Ui.FG).apply { gravity = Gravity.CENTER; maxLines = 1 }, LinearLayout.LayoutParams(-1, -2))
+            val badge = Ui.text(a, "", 10f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER; includeFontPadding = false }
+            val v = FrameLayout(a).apply {
+                clipToOutline = true
+                foreground = Ui.ripple(a)
+                addView(col, FrameLayout.LayoutParams(-1, -2))
+                addView(badge, FrameLayout.LayoutParams(Ui.dp(a, 16), Ui.dp(a, 16), Gravity.TOP or Gravity.END).apply { topMargin = Ui.dp(a, 4); rightMargin = Ui.dp(a, 4) })
+            }
+            return Triple(v, badge, frame)
+        }
+        fun paint() {
+            val on = cards.map { it.key }.filter { isOn(a, COLOUR, it) }
+            cards.forEach { c ->
+                val n = on.indexOf(c.key)
+                c.view.background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = Ui.dp(a, 14).toFloat()
+                    setColor(if (n >= 0) 0xFFE3F0F5.toInt() else Ui.CARD)
+                    if (n >= 0) setStroke(Ui.dp(a, 2), Ui.ACCENT)
+                }
+                c.badge.text = if (n >= 0) (n + 1).toString() else ""
+                c.badge.background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.ACCENT) }
+                c.badge.visibility = if (n >= 0) View.VISIBLE else View.GONE
+            }
+        }
+
+        // Moving a card: it follows the finger; passing a neighbour's middle, the neighbour moves over.
+        var dragging: Card? = null
+        var x0 = 0f
+        var downX = 0f
+        fun save() = setOrder(a, COLOUR, (0 until line.childCount).mapNotNull { i -> cards.firstOrNull { it.view === line.getChildAt(i) }?.key })
+        fun touch(c: Card, e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) downX = e.rawX
+            if (dragging !== c) return false
+            val step = (w + gap).toFloat()
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    var dx = e.rawX - x0
+                    val at = line.indexOfChild(c.view)
+                    val last = cards.size - 1
+                    if (dx > step / 2 && at < last) {
+                        val next = line.getChildAt(at + 1); line.removeView(next); line.addView(next, at)
+                        x0 += step; dx -= step
+                    } else if (dx < -step / 2 && at > 0) {
+                        val prev = line.getChildAt(at - 1); line.removeView(prev); line.addView(prev, at)
+                        x0 -= step; dx += step
+                    }
+                    c.view.translationX = dx
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = null
+                    c.view.isPressed = false
+                    c.view.animate().translationX(0f).scaleX(1f).scaleY(1f).setDuration(150).start()
+                    c.view.elevation = 0f
+                    save(); paint()
+                }
+            }
+            return true
+        }
+
+        order(a, COLOUR).forEach { k ->
+            val pic = picture(k)
+            val (v, badge, frame) = card(COLOUR.names[k]!!, pic)
+            val c = Card(k, v, badge, frame)
+            cards += c
+            v.setOnClickListener {
+                // 固定色, on: its colour (or turned off there).
+                if (k == FIXED && isOn(a, COLOUR, k)) pickColor(a, fixed(a), off = { setOn(a, COLOUR, k, false); paint() }) { col ->
+                    setFixed(a, col); frame.getChildAt(0).setBackgroundColor(col)
+                }
+                else { setOn(a, COLOUR, k, !isOn(a, COLOUR, k)); paint() }
+            }
+            v.setOnLongClickListener {
+                dragging = c; x0 = downX
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+                v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120).start()
+                v.elevation = Ui.dp(a, 6).toFloat()
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                true
+            }
+            v.setOnTouchListener { _, e -> touch(c, e) }
+            line.addView(v, LinearLayout.LayoutParams(w, -2).apply { rightMargin = gap })
+        }
+        // 例外: ＋ in a dashed box; its count (grey) while there are any.
+        val plus = FrameLayout(a).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = Ui.dp(a, 9).toFloat()
+                setStroke(Ui.dp(a, 1), Ui.MUTED, Ui.dp(a, 5).toFloat(), Ui.dp(a, 4).toFloat())
+            }
+            addView(Ico.view(a, R.drawable.ic_add, Ui.ACCENT, 24), FrameLayout.LayoutParams(-1, -1))
+        }
+        val (ex, exBadge, _) = card("例外", plus)
+        ex.background = Ui.round(a, Ui.CARD, 14)
+        exBadge.background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Ui.MUTED) }
+        fun count() { val n = rules(a, COLOUR).size; exBadge.text = n.toString(); exBadge.visibility = if (n > 0) View.VISIBLE else View.GONE }
+        count()
+        ex.setOnClickListener { exceptions(a) { count() } }
+        line.addView(ex, LinearLayout.LayoutParams(w, -2))
+        paint()
+        return scroll
+    }
+
+    /** A page in small: a bar of [bar]'s colour [barH] high over a [body] with two lines of text. */
+    private fun sketch(a: Activity, bar: Int, barH: Int, body: Int): View = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(body)
+        if (barH > 0) addView(View(a).apply { setBackgroundColor(bar) }, LinearLayout.LayoutParams(-1, barH))
+        val pad = Ui.dp(a, 8)
+        listOf(0.8f, 0.55f).forEachIndexed { i, f ->
+            val ln = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 1f }
+            ln.addView(View(a).apply { background = Ui.round(a, 0x22000000, 2) }, LinearLayout.LayoutParams(0, -1, f))
+            addView(ln, LinearLayout.LayoutParams(-1, Ui.dp(a, 4)).apply { leftMargin = pad; rightMargin = pad; topMargin = Ui.dp(a, if (i == 0) 7 else 4) })
+        }
+    }
+
+    /** 例外: by site, one way (a domain, * for anything). Tap: edit; swipe left: delete; the handle: drag; ＋: a new one. */
+    fun exceptions(a: Activity, closed: () -> Unit) {
+        val part = COLOUR
+        val s = Sheet(a, "例外")
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         val scroll = object : ScrollView(a) {
             override fun onMeasure(w: Int, h: Int) {
                 val max = (a.resources.displayMetrics.heightPixels * 0.72f).toInt()
                 super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST))
             }
         }
-        scroll.addView(col)
+        scroll.addView(body)
         s.box.addView(scroll, LinearLayout.LayoutParams(-1, -2))
-        part(a, col, COLOUR)
-        s.show()
-    }
-
-    /** A folding heading: its name (and, for 例外, a count), an arrow on the right. */
-    private fun fold(a: Activity, title: String, accent: Boolean): Triple<LinearLayout, TextView, View> {
-        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = Ui.ripple(a) }
-        head.addView(Ui.text(a, title, if (accent) 14f else 15f, if (accent) Ui.ACCENT else Ui.FG, bold = accent), LinearLayout.LayoutParams(0, -2, 1f))
-        val count = Ui.text(a, "", 13f, Ui.MUTED)
-        head.addView(count, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = Ui.dp(a, 4) })
-        val arrow = Ico.view(a, R.drawable.ic_expand, if (accent) Ui.ACCENT else Ui.MUTED, 22)
-        head.addView(arrow, LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28)))
-        return Triple(head, count, arrow)
-    }
-
-    /** One part: its heading (folds the part), 默认 (dragged into order, each on or off), 例外 (folds). */
-    private fun part(a: Activity, col: LinearLayout, part: Part) {
-        val (top, _, topArrow) = fold(a, part.title, accent = true)
-        col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(a, 40)))
-        val inner = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(inner, LinearLayout.LayoutParams(-1, -2))
-        fun showPart() {
-            val on = shown(a, part)
-            inner.visibility = if (on) View.VISIBLE else View.GONE
-            topArrow.rotation = if (on) 180f else 0f
-        }
-        top.setOnClickListener { setShown(a, part, !shown(a, part)); showPart() }
-        showPart()
-
-        val defaults = Reorder(a) { keys -> setOrder(a, part, keys) }
-        order(a, part).forEach { k ->
-            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; tag = k }
-            val handle = Ico.view(a, R.drawable.ic_drag, Ui.MUTED, 20)
-            row.addView(handle, LinearLayout.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 44)))
-            row.addView(Ui.text(a, part.names[k]!!, 15f, Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
-            if (part === COLOUR && k == FIXED) {
-                val dot = View(a)
-                fun paintDot() { dot.background = swatch(a, fixed(a), false) }
-                paintDot()
-                dot.setOnClickListener { pickColor(a, fixed(a)) { v -> setFixed(a, v); paintDot() } }
-                row.addView(dot, LinearLayout.LayoutParams(Ui.dp(a, 22), Ui.dp(a, 22)).apply { rightMargin = Ui.dp(a, 12) })
-            }
-            val sw = Sheet.Toggle(a, isOn(a, part, k))
-            sw.setOnClickListener { sw.set(!sw.on); setOn(a, part, k, sw.on) }
-            row.addView(sw, LinearLayout.LayoutParams(Ui.dp(a, 44), Ui.dp(a, 26)))
-            defaults.add(row, handle, Ui.dp(a, 44))
-        }
-        inner.addView(defaults, LinearLayout.LayoutParams(-1, -2))
-
-        // 例外: folded by default (remembered); its count and an arrow on the right.
-        val (head, count, arrow) = fold(a, "例外", accent = false)
-        inner.addView(head, LinearLayout.LayoutParams(-1, Ui.dp(a, 44)).apply { topMargin = Ui.dp(a, 4) })
-        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        inner.addView(body, LinearLayout.LayoutParams(-1, -2))
-
         lateinit var paint: () -> Unit
         paint = {
-            val rules = rules(a, part)
-            count.text = "${rules.size} 条"
-            val on = open(a, part)
-            body.visibility = if (on) View.VISIBLE else View.GONE
-            arrow.rotation = if (on) 180f else 0f
             body.removeAllViews()
+            val rules = rules(a, part)
             val list = Reorder(a) { idx ->
                 val now = rules(a, part); setRules(a, part, idx.map { now[it.toInt()] }); paint()
             }
@@ -189,7 +281,6 @@ object BarColor {
                 list.add(row, handle, Ui.dp(a, 48))
             }
             body.addView(list, LinearLayout.LayoutParams(-1, -2))
-            // ＋ 规则: a dashed box.
             val add = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                 background = android.graphics.drawable.GradientDrawable().apply {
@@ -202,8 +293,9 @@ object BarColor {
             }
             body.addView(add, LinearLayout.LayoutParams(-1, Ui.dp(a, 40)).apply { topMargin = Ui.dp(a, 6); bottomMargin = Ui.dp(a, 4) })
         }
-        head.setOnClickListener { setOpen(a, part, !open(a, part)); paint() }
         paint()
+        s.onClose { closed() }
+        s.show()
     }
 
     /** One exception: domain → way (a dot for 固定色). Tap: edit; swipe left: delete; the handle: drag. */
@@ -308,7 +400,7 @@ object BarColor {
     }
 
     /** A colour of one's own: the swatches, or #RRGGBB. */
-    private fun pickColor(a: Activity, now: Int, done: (Int) -> Unit) {
+    private fun pickColor(a: Activity, now: Int, off: (() -> Unit)? = null, done: (Int) -> Unit) {
         val s = Sheet(a, "颜色")
         val dots = Tags.Flow(a, Ui.dp(a, 10)).apply { setPadding(Ui.dp(a, 3), Ui.dp(a, 6), Ui.dp(a, 3), Ui.dp(a, 6)); clipToPadding = false }
         Look.SWATCHES.forEach { v ->
@@ -321,7 +413,7 @@ object BarColor {
             val v = runCatching { Color.parseColor(hex.text.toString().trim().let { if (it.startsWith("#")) it else "#$it" }) }.getOrNull()
             if (v == null) { android.widget.Toast.makeText(a, "颜色写成 #RRGGBB", android.widget.Toast.LENGTH_SHORT).show(); false }
             else { done(v or 0xFF000000.toInt()); true }
-        })
+        }, left = off?.let { f -> "关闭" to { f() } })
         s.show()
     }
 
