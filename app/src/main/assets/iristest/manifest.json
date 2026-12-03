@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Iris",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Iris's own: the userscript engine (Tampermonkey's GM_* functions) and app mode's page side; plus the engine checks (测试).",
   "browser_specific_settings": {
     "gecko": {

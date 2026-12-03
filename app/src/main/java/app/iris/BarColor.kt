@@ -16,36 +16,26 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The status bar in app mode (外观 → 状态栏), in two parts set apart, each folding: 颜色 (where its
- * colour is taken from) and 形状 (solid, or fading at its lower edge). Each: the ways in the
- * user's order, each on or off (默认; the first that applies wins), and exceptions by site (例外: a
- * domain, * for anything, and one way). The page's script (iris.js) does it; the app tells it the
- * plan for the page's address.
+ * The status bar's colour in app mode (外观 → 状态栏 → 颜色): where it is taken from, the ways in
+ * the user's order, each on or off (默认; the first that gives one wins), and exceptions by site
+ * (例外: a domain, * for anything, and one way). The page's script (iris.js) works it out; the app
+ * tells it the plan for the page's address and paints the strip it says.
  */
 object BarColor {
     // 颜色
     const val THEME = "theme"    // the site's <meta name="theme-color">
-    const val HEADER = "header"  // the site's own bar pinned right under the status bar
+    const val HEADER = "header"  // the site's own bar pinned to the top of the page
     const val BODY = "body"      // <body>'s background, else <html>'s
-    const val SHOT = "shot"      // the screen just under the status bar, once the page has loaded
+    const val SHOT = "shot"      // the top row of the page on screen, once it has loaded
     const val FIXED = "fixed"    // a colour of the user's
-    // 形状
-    const val FOLLOW = "header"  // solid when the site's bar is pinned under it (else: not this way)
-    const val FADE = "fade"      // its lower edge fades (4, 8 or 16px)
-    const val SOLID = "solid"    // solid to its edge
-
-    val FADES = listOf(4, 8, 16)
-
     /** One part's settings, kept under [p] (the colour part's names are its first ones, kept as they were). */
     class Part(val p: String, val title: String, val ways: List<String>, val names: Map<String, String>, private val onAtFirst: Set<String>, val firstWay: String) {
         fun on(k: String) = onAtFirst.contains(k)
     }
     val COLOUR = Part("", "颜色", listOf(THEME, HEADER, BODY, SHOT, FIXED),
         mapOf(THEME to "主题色", HEADER to "顶栏", BODY to "网页背景", SHOT to "截图", FIXED to "固定色"), setOf(THEME, HEADER, BODY), HEADER)
-    val SHAPE = Part("s.", "形状", listOf(FOLLOW, FADE, SOLID),
-        mapOf(FOLLOW to "跟顶栏", FADE to "渐隐", SOLID to "实色"), setOf(FOLLOW, FADE), SOLID)
 
-    /** An exception: a domain → one way; [n]: the colour (颜色 → 固定色) or the fade's length (形状 → 渐隐). */
+    /** An exception: a domain → one way; [n]: the colour (固定色). */
     class Rule(var pattern: String, var source: String, var n: Int)
 
     private fun prefs(c: Context) = c.getSharedPreferences("statusbar", Context.MODE_PRIVATE)
@@ -62,10 +52,17 @@ object BarColor {
     fun fixed(c: Context) = prefs(c).getInt("fixed", 0xFF2B4C7E.toInt())
     fun setFixed(c: Context, v: Int) = prefs(c).edit().putInt("fixed", v).apply()
 
-    fun fade(c: Context) = prefs(c).getInt("s.fade", 8)
-    fun setFade(c: Context, v: Int) = prefs(c).edit().putInt("s.fade", v).apply()
+    private fun firstN(c: Context, part: Part) = fixed(c)
 
-    private fun firstN(c: Context, part: Part) = if (part === COLOUR) fixed(c) else fade(c)
+    // 形状 is gone (the page no longer runs under the status bar): what was kept for it, cleared once.
+    private var cleared = false
+    private fun clearShape(c: Context) {
+        if (cleared) return
+        cleared = true
+        val p = prefs(c)
+        val old = p.all.keys.filter { it.startsWith("s.") || it == "part.形状" }
+        if (old.isNotEmpty()) p.edit().apply { old.forEach { remove(it) } }.apply()
+    }
 
     fun rules(c: Context, part: Part): MutableList<Rule> = runCatching {
         val a = JSONArray(prefs(c).getString(part.p + "rules", "[]"))
@@ -92,17 +89,15 @@ object BarColor {
 
     fun css(v: Int) = String.format("#%06X", v and 0xFFFFFF)
 
-    /** For the page at [url]: the colour's ways in order and the fixed colour; the shape's ways and the fade. */
+    /** For the page at [url]: the colour's ways in order and the fixed colour. */
     fun plan(c: Context, url: String?): JSONObject {
+        clearShape(c)
         val host = runCatching { android.net.Uri.parse(url ?: "").host }.getOrNull().orEmpty()
         fun rule(part: Part) = if (host.isEmpty()) null else rules(c, part).firstOrNull { matches(it.pattern, host) }
         val o = JSONObject()
         val cr = rule(COLOUR)
         if (cr != null) o.put("sources", JSONArray().put(cr.source)).put("color", css(cr.n))
         else o.put("sources", JSONArray().apply { order(c, COLOUR).filter { isOn(c, COLOUR, it) }.forEach { put(it) } }).put("color", css(fixed(c)))
-        val sr = rule(SHAPE)
-        if (sr != null) o.put("shapes", JSONArray().put(sr.source)).put("fade", sr.n)
-        else o.put("shapes", JSONArray().apply { order(c, SHAPE).filter { isOn(c, SHAPE, it) }.forEach { put(it) } }).put("fade", fade(c))
         return o
     }
 
@@ -121,8 +116,6 @@ object BarColor {
         scroll.addView(col)
         s.box.addView(scroll, LinearLayout.LayoutParams(-1, -2))
         part(a, col, COLOUR)
-        col.addView(View(a).apply { setBackgroundColor(Ui.LINE) }, LinearLayout.LayoutParams(-1, Ui.dp(a, 1)).apply { topMargin = Ui.dp(a, 6); bottomMargin = Ui.dp(a, 2) })
-        part(a, col, SHAPE)
         s.show()
     }
 
@@ -163,19 +156,6 @@ object BarColor {
                 paintDot()
                 dot.setOnClickListener { pickColor(a, fixed(a)) { v -> setFixed(a, v); paintDot() } }
                 row.addView(dot, LinearLayout.LayoutParams(Ui.dp(a, 22), Ui.dp(a, 22)).apply { rightMargin = Ui.dp(a, 12) })
-            }
-            if (part === SHAPE && k == FADE) {
-                // Its length: a tap goes 4 → 8 → 16 → 4.
-                val len = Ui.text(a, "${fade(a)}px", 12f, Ui.ACCENT).apply {
-                    gravity = Gravity.CENTER
-                    background = Ui.round(a, 0xFFE3F0F5.toInt(), 10)
-                    setPadding(Ui.dp(a, 8), 0, Ui.dp(a, 8), 0)
-                }
-                len.setOnClickListener {
-                    val next = FADES[(FADES.indexOf(fade(a)) + 1) % FADES.size]
-                    setFade(a, next); len.text = "${next}px"
-                }
-                row.addView(len, LinearLayout.LayoutParams(-2, Ui.dp(a, 22)).apply { rightMargin = Ui.dp(a, 12) })
             }
             val sw = Sheet.Toggle(a, isOn(a, part, k))
             sw.setOnClickListener { sw.set(!sw.on); setOn(a, part, k, sw.on) }
@@ -226,7 +206,7 @@ object BarColor {
         paint()
     }
 
-    /** One exception: domain → way (颜色: a dot for 固定色; 形状: 渐隐's length). Tap: edit; swipe left: delete; the handle: drag. */
+    /** One exception: domain → way (a dot for 固定色). Tap: edit; swipe left: delete; the handle: drag. */
     private fun ruleRow(a: Activity, part: Part, r: Rule, edit: () -> Unit, delete: () -> Unit): Pair<View, View> {
         val frame = FrameLayout(a)
         val red = FrameLayout(a).apply {
@@ -248,7 +228,7 @@ object BarColor {
         row.addView(Ico.view(a, R.drawable.ic_forward, Ui.MUTED, 16), LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
         if (part === COLOUR && r.source == FIXED) row.addView(View(a).apply { background = swatch(a, r.n, false) },
             LinearLayout.LayoutParams(Ui.dp(a, 14), Ui.dp(a, 14)).apply { leftMargin = Ui.dp(a, 4); rightMargin = Ui.dp(a, 4) })
-        val name = part.names[r.source]!! + if (part === SHAPE && r.source == FADE) " ${r.n}px" else ""
+        val name = part.names[r.source]!!
         row.addView(Ui.text(a, name, 14f, Ui.ACCENT, bold = true))
         frame.addView(row, FrameLayout.LayoutParams(-1, -1).apply { topMargin = Ui.dp(a, 3); bottomMargin = Ui.dp(a, 3) })
         // Swipe left to delete; a tap edits.
@@ -279,22 +259,22 @@ object BarColor {
         return frame to handle
     }
 
-    /** 新规则 / 规则: a domain (* for anything) and one way; 颜色 → 固定色 shows the swatches, 形状 → 渐隐 its lengths. */
+    /** 新规则 / 规则: a domain (* for anything) and one way; 固定色 shows the swatches. */
     private fun edit(a: Activity, part: Part, old: Rule?, done: (Rule) -> Unit) {
         val s = Sheet(a, (if (old == null) "新规则" else "规则") + " · " + part.title)
         s.label("域名（* 代表任意）")
         val field = s.field("如 *.abc.com", old?.pattern.orEmpty(), uri = true)
-        s.label(if (part === COLOUR) "取色" else "形状")
+        s.label("取色")
         var source = old?.source ?: part.firstWay
         var n = old?.n ?: firstN(a, part)
         val more = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        val moreFor = if (part === COLOUR) FIXED else FADE
+        val moreFor = FIXED
         s.choose(part.ways.map { part.names[it]!! }, part.ways.indexOf(source)) { i ->
             source = part.ways[i]; more.visibility = if (source == moreFor) View.VISIBLE else View.GONE
         }
         s.box.addView(more, LinearLayout.LayoutParams(-1, -2))
-        more.addView(Ui.text(a, if (part === COLOUR) "颜色" else "渐隐长度", 12f, Ui.MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 6) })
-        if (part === COLOUR) {
+        more.addView(Ui.text(a, "颜色", 12f, Ui.MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 6) })
+        run {
             lateinit var paint: () -> Unit
             val dots = Tags.Flow(a, Ui.dp(a, 10)).apply { setPadding(Ui.dp(a, 3), Ui.dp(a, 6), Ui.dp(a, 3), Ui.dp(a, 6)); clipToPadding = false }
             more.addView(dots, LinearLayout.LayoutParams(-1, -2))
@@ -310,14 +290,6 @@ object BarColor {
                 }, ViewGroup.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 32)))
             }
             paint()
-        } else {
-            // The lengths as choices, in the box `more` (choose adds to the sheet's box: moved in).
-            val before = s.box.childCount
-            if (n !in FADES) n = 8
-            s.choose(FADES.map { "${it}px" }, FADES.indexOf(n)) { i -> n = FADES[i] }
-            val added = s.box.getChildAt(before)
-            s.box.removeView(added)
-            more.addView(added)
         }
         more.visibility = if (source == moreFor) View.VISIBLE else View.GONE
         s.buttons("取消" to { true }, "保存" to {

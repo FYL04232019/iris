@@ -21,6 +21,7 @@ class BrowserActivity : Activity() {
     private lateinit var star: View
     private lateinit var stage: android.widget.FrameLayout
     private lateinit var head: LinearLayout
+    private lateinit var strip: View
     private lateinit var bar: LinearLayout
     private lateinit var root: LinearLayout
     private lateinit var toolbar: BottomBar
@@ -68,6 +69,16 @@ class BrowserActivity : Activity() {
         }
         bar.addView(star, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
         head.addView(bar)
+        // App mode's status bar (its colour the page's); browse mode: gone.
+        strip = View(c).apply {
+            visibility = View.GONE
+            setOnApplyWindowInsetsListener { v, ins ->
+                val h = ins.getInsets(android.view.WindowInsets.Type.statusBars()).top
+                if (v.layoutParams.height != h) { v.layoutParams = v.layoutParams.apply { height = h } }
+                ins
+            }
+        }
+        root.addView(strip, LinearLayout.LayoutParams(-1, 0))
         root.addView(head)
         view = IrisGeckoView(c).apply { importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES }
         stage = android.widget.FrameLayout(c)
@@ -262,41 +273,11 @@ class BrowserActivity : Activity() {
         else if (moved < -step && bar.visibility != android.view.View.VISIBLE) showBar(true)
     }
 
-    // App mode: the status bar takes the colour of the top of the page (as Chrome's app windows
-    // do), with dark or light icons to suit; the page is read from what is on screen.
+    // App mode: the status bar is a strip of colour of the app's (as an installed web app's): the
+    // page starts under it. Its colour is the page's word (iris.js: 外观 → 状态栏 → 颜色), with
+    // dark or light icons to suit; until a page says, the tab's last one (white at first).
     private val tints = java.util.WeakHashMap<GeckoSession, Int>()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    private val tintNow = Runnable { sampleTop() }
-
-    private fun tintSoon(delay: Long) {
-        val s = shown ?: return
-        if (!Tabs.isApp(s)) return
-        main.removeCallbacks(tintNow)
-        main.postDelayed(tintNow, delay)
-    }
-
-    private fun sampleTop() {
-        val s = shown ?: return
-        if (!Tabs.isApp(s) || view.width == 0) return
-        view.capturePixels().accept({ bmp ->
-            if (bmp == null || shown !== s) return@accept
-            val rows = minOf(4, bmp.height)
-            var r = 0L; var g = 0L; var b = 0L; var n = 0
-            val step = maxOf(1, bmp.width / 64)
-            for (y in 0 until rows) {
-                var x = 0
-                while (x < bmp.width) {
-                    val px = bmp.getPixel(x, y)
-                    r += android.graphics.Color.red(px); g += android.graphics.Color.green(px); b += android.graphics.Color.blue(px); n++
-                    x += step
-                }
-            }
-            if (n == 0) return@accept
-            val color = android.graphics.Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
-            tints[s] = color
-            runOnUiThread { if (shown === s && Tabs.isApp(s)) paintTop(color) }
-        }, { })
-    }
 
     private fun isScriptPage(s: GeckoSession): Boolean {
         val base = IrisApp.instance.testExtension?.metaData?.baseUrl ?: return false
@@ -305,20 +286,21 @@ class BrowserActivity : Activity() {
 
     private fun paintTop(color: Int) {
         head.setBackgroundColor(Ui.BG)
+        strip.setBackgroundColor(color)
         val light = android.graphics.Color.luminance(color) > 0.5f
         val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         window.insetsController?.setSystemBarsAppearance(if (light) look else 0, look)
     }
 
     /**
-     * Browse mode: the address bar on top, under the status bar. App mode: the page runs up under
-     * the status bar (its icons over the page, dark or light to suit); the page itself makes room
-     * for them (app.js: the page pushed down by the status bar's height, a bar pinned to the top
-     * moved down too), told so through the extension's native port.
+     * Browse mode: the address bar on top, under the status bar. App mode: no address bar; the
+     * status bar a strip of colour (the page's, see [tints]), the page under it.
      */
     private fun applyMode(s: GeckoSession) {
         val app = Tabs.isApp(s)
         head.visibility = if (app) android.view.View.GONE else android.view.View.VISIBLE
+        strip.visibility = if (app) android.view.View.VISIBLE else android.view.View.GONE
+        strip.layoutParams = strip.layoutParams.apply { height = statusTop() }
         showBar(!app)
         if (app) paintTop(tints[s] ?: android.graphics.Color.WHITE) else paintTop(Ui.BG)
         tellPage(s)
@@ -333,7 +315,7 @@ class BrowserActivity : Activity() {
         if (s !== shown || view.width == 0) return
         view.capturePixels().accept({ bmp ->
             if (bmp == null) return@accept
-            val y = (statusTop() + Ui.dp(this, 3)).coerceIn(0, bmp.height - 1)
+            val y = Ui.dp(this, 3).coerceIn(0, bmp.height - 1)
             var r = 0L; var g = 0L; var b = 0L; var n = 0
             val step = maxOf(1, bmp.width / 64)
             var x = 0
@@ -350,7 +332,7 @@ class BrowserActivity : Activity() {
     private fun tellPage(s: GeckoSession) {
         val port = ports[s] ?: return
         runCatching {
-            port.postMessage(org.json.JSONObject().put("app", Tabs.isApp(s)).put("top", statusTop()).put("needIcon", needsIcon(s))
+            port.postMessage(org.json.JSONObject().put("app", Tabs.isApp(s)).put("needIcon", needsIcon(s))
                 .put("bar", BarColor.plan(this, urls[s])))
         }
     }
@@ -379,6 +361,12 @@ class BrowserActivity : Activity() {
                         }
                         // 状态栏 → 截图: the screen just under the status bar, averaged, once the page has loaded.
                         if (m.optString("kind") == "shot") { runOnUiThread { shotUnderBar(t, port) }; return }
+                        // 状态栏: the colour the page worked out (#rrggbb).
+                        if (m.optString("kind") == "bar") {
+                            val col = runCatching { android.graphics.Color.parseColor(m.optString("color")) }.getOrNull() ?: return
+                            runOnUiThread { tints[t] = col; if (t === shown && Tabs.isApp(t)) paintTop(col) }
+                            return
+                        }
                         // 阅读: how the page's reading goes (reader.js).
                         if (m.optString("kind") == "read") {
                             val st = m.optString("state"); val p = m.optInt("pct", -1)
@@ -538,7 +526,6 @@ class BrowserActivity : Activity() {
             }
         }
         t.progressDelegate = object : GeckoSession.ProgressDelegate {
-            override fun onPageStop(session: GeckoSession, success: Boolean) { if (session === shown) { tintSoon(300); main.postDelayed({ tintSoon(0) }, 2000) } }
             override fun onPageStart(session: GeckoSession, url: String) {
                 urls[session] = url
                 History.visit(this@BrowserActivity, url)
@@ -549,7 +536,6 @@ class BrowserActivity : Activity() {
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 if (title != null) { titles[session] = title; History.title(this@BrowserActivity, urls[session].orEmpty(), title) }
             }
-            override fun onFirstContentfulPaint(session: GeckoSession) { if (session === shown) tintSoon(0) }
             // window.close() (a login window done): the tab goes, the one that opened it comes back.
             override fun onCloseRequest(session: GeckoSession) { runOnUiThread { Tabs.close(session) } }
             // What the page hands over as a file: to the phone's 下载 folder.
@@ -561,7 +547,7 @@ class BrowserActivity : Activity() {
         listen(t)
         t.scrollDelegate = object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
-                if (session === shown) { scrolled(scrollY); tintSoon(600) }
+                if (session === shown) scrolled(scrollY)
             }
         }
     }
