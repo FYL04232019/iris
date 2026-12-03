@@ -20,7 +20,33 @@
     const c = getComputedStyle(el).backgroundColor;
     return c && c !== 'transparent' && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(c) ? c : null;
   };
-  const pageColor = () => pick(document.body) || pick(document.documentElement);
+  // A background painted as gradients (no colour of its own): the bottom layer's first solid stop
+  // (its top, for the usual top-to-bottom gradient).
+  const gradTop = (el) => {
+    if (!el) return null;
+    const bi = getComputedStyle(el).backgroundImage;
+    if (!bi || bi === 'none') return null;
+    const layers = [];
+    let depth = 0, from = 0;
+    for (let i = 0; i < bi.length; i++) {
+      const ch = bi[i];
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      else if (ch === ',' && depth === 0) { layers.push(bi.slice(from, i)); from = i + 1; }
+    }
+    layers.push(bi.slice(from));
+    const last = layers[layers.length - 1];
+    if (!/gradient\(/.test(last)) return null;
+    for (const c of last.match(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi) || []) { if (hex(c)) return c; }
+    return null;
+  };
+  const pageColor = () => {
+    for (const f of [() => pick(document.body), () => pick(document.documentElement), () => gradTop(document.body), () => gradTop(document.documentElement)]) {
+      const c = f();
+      if (hex(c)) return c;
+    }
+    return null;
+  };
   const themeColor = () => {
     for (const m of document.querySelectorAll('meta[name="theme-color" i]')) {
       const media = m.getAttribute('media');
@@ -50,35 +76,45 @@
   const headerColor = () => {
     pinnedEl = pinnedTop();
     if (!pinnedEl) return null;
+    // The first solid colour from what is at the top up to the bar itself (a see-through one: on).
     const hit = document.elementFromPoint(innerWidth / 2, 2);
     for (let e = hit; e; e = e.parentElement) {
       const c = pick(e);
-      if (c) return c;
+      if (hex(c)) return c;
       if (e === pinnedEl) break;
     }
     return null;
   };
-  // Once the page has loaded, the app looks at the top row of the page on screen.
+  // 取色: the app looks at the top row of the page on screen — once it has loaded (and again when
+  // the page changes its look, or the tab comes back; the app also when the page is first painted).
+  const wantsShot = () => app && plan && Array.isArray(plan.sources) && plan.sources.includes('shot');
+  // (A page changing its style many times in a row: one look, after the last.)
+  let shotTimer = 0;
+  const askShot = () => {
+    if (!wantsShot() || !nativePort || document.readyState !== 'complete') return;
+    clearTimeout(shotTimer);
+    shotTimer = setTimeout(() => { try { nativePort.postMessage({ kind: 'shot' }); } catch (e) {} }, 250);
+  };
   const shotColor = () => {
     if (shot) return shot;
-    if (!shotAsked && document.readyState === 'complete' && nativePort) {
-      shotAsked = true;
-      try { nativePort.postMessage({ kind: 'shot' }); } catch (e) {}
-    }
+    if (!shotAsked && document.readyState === 'complete') { shotAsked = true; askShot(); }
     return null;
   };
   const barColor = () => {
     const ways = plan && Array.isArray(plan.sources) ? plan.sources : ['body'];
+    // The first way that gives a solid colour (none, or one see-through: the next way).
     for (const w of ways) {
       const c = w === 'theme' ? themeColor() : w === 'header' ? headerColor() : w === 'body' ? pageColor()
         : w === 'shot' ? shotColor() : w === 'fixed' ? (plan && plan.color) : null;
-      if (c) return c;
+      const h = hex(c);
+      if (h) return h;
     }
-    return 'rgb(255, 255, 255)';
+    return '#ffffff';
   };
   // As #rrggbb (the app reads no CSS colour names); see-through: none.
   let ink = null;
   const hex = (c) => {
+    if (!c) return null;
     try {
       if (!ink) ink = document.createElement('canvas').getContext('2d');
       ink.fillStyle = '#000000';
@@ -86,14 +122,14 @@
       const v = String(ink.fillStyle);
       if (/^#[0-9a-f]{6}$/i.test(v)) return v;
       const m = v.match(/rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
-      if (!m || (m[4] !== undefined && parseFloat(m[4]) < 0.5)) return null;
+      if (!m || (m[4] !== undefined && parseFloat(m[4]) < 0.9)) return null;
       return '#' + [m[1], m[2], m[3]].map((n) => (+n).toString(16).padStart(2, '0')).join('');
     } catch (e) { return null; }
   };
   let told = null;
   const tellBar = () => {
     if (!app || !nativePort) return;
-    const c = hex(barColor());
+    const c = barColor();
     if (!c || c === told) return;
     told = c;
     try { nativePort.postMessage({ kind: 'bar', color: c }); } catch (e) {}
@@ -104,7 +140,7 @@
   try {
     nativePort = browser.runtime.connectNative('iris');
     nativePort.onMessage.addListener((m) => {
-      if (m && 'app' in m) { plan = m.bar || plan; app = !!m.app; told = null; tellBar(); }
+      if (m && 'app' in m) { plan = m.bar || plan; app = !!m.app; told = null; tellBar(); askShot(); }
       if (m && m.shot) { shot = m.shot; tellBar(); }
       if (m && m.needIcon) iconSoon();
       if (m && m.read && reader) reader(m);
@@ -176,7 +212,13 @@
   // Look again: as the page builds, once loaded, as a bar sticks while scrolling, and when the site
   // changes its theme colour (a night mode).
   document.addEventListener('DOMContentLoaded', barLater, { once: true });
-  addEventListener('load', () => { barLater(); setTimeout(barLater, 1000); }, { once: true });
+  addEventListener('load', barLater, { once: true });
+  // The page changing its look (a night mode: a class, a style, data-theme on <html> or <body>).
+  const looks = new MutationObserver(() => { if (!app) return; barLater(); askShot(); });
+  looks.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+  document.addEventListener('DOMContentLoaded', () => {
+    if (document.body) looks.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+  }, { once: true });
   addEventListener('scroll', () => { if (app && plan && Array.isArray(plan.sources) && plan.sources.includes('header')) barLater(); }, { passive: true });
   new MutationObserver((ms) => {
     if (!app) return;

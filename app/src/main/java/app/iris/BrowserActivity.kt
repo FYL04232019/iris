@@ -315,17 +315,23 @@ class BrowserActivity : Activity() {
         if (s !== shown || view.width == 0) return
         view.capturePixels().accept({ bmp ->
             if (bmp == null) return@accept
+            // 64 points along the row; the colour most of them share (near ones counted together,
+            // then averaged), so a logo or a button on the row does not tint it.
             val y = Ui.dp(this, 3).coerceIn(0, bmp.height - 1)
-            var r = 0L; var g = 0L; var b = 0L; var n = 0
             val step = maxOf(1, bmp.width / 64)
+            val groups = HashMap<Int, IntArray>()  // key → [count, r, g, b]
             var x = 0
             while (x < bmp.width) {
                 val px = bmp.getPixel(x, y)
-                r += android.graphics.Color.red(px); g += android.graphics.Color.green(px); b += android.graphics.Color.blue(px); n++
+                val r = android.graphics.Color.red(px); val g = android.graphics.Color.green(px); val b = android.graphics.Color.blue(px)
+                val k = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+                val e = groups.getOrPut(k) { IntArray(4) }
+                e[0]++; e[1] += r; e[2] += g; e[3] += b
                 x += step
             }
-            if (n == 0) return@accept
-            runOnUiThread { runCatching { port.postMessage(org.json.JSONObject().put("shot", "rgb(${r / n}, ${g / n}, ${b / n})")) } }
+            val best = groups.values.maxByOrNull { it[0] } ?: return@accept
+            val n = best[0]
+            runOnUiThread { runCatching { port.postMessage(org.json.JSONObject().put("shot", "rgb(${best[1] / n}, ${best[2] / n}, ${best[3] / n})")) } }
         }, { null })
     }
 
@@ -537,6 +543,13 @@ class BrowserActivity : Activity() {
                 if (title != null) { titles[session] = title; History.title(this@BrowserActivity, urls[session].orEmpty(), title) }
             }
             // window.close() (a login window done): the tab goes, the one that opened it comes back.
+            // First painted: 取色 looks (only when this page's plan uses it).
+            override fun onFirstContentfulPaint(session: GeckoSession) {
+                if (session !== shown || !Tabs.isApp(session)) return
+                val port = ports[session] ?: return
+                val uses = BarColor.plan(this@BrowserActivity, urls[session]).optJSONArray("sources")?.let { a -> (0 until a.length()).any { a.optString(it) == BarColor.SHOT } } == true
+                if (uses) runOnUiThread { shotUnderBar(session, port) }
+            }
             override fun onCloseRequest(session: GeckoSession) { runOnUiThread { Tabs.close(session) } }
             // What the page hands over as a file: to the phone's 下载 folder.
             override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {

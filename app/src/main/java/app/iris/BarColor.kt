@@ -121,8 +121,8 @@ object BarColor {
             HEADER -> sketch(a, 0xFF1E88E5.toInt(), Ui.dp(a, 14), Color.WHITE)
             BODY -> sketch(a, 0xFFF5EEDC.toInt(), 0, 0xFFF5EEDC.toInt())
             SHOT -> FrameLayout(a).apply {
-                setBackgroundColor(0xFFE1E5EC.toInt())
-                addView(Ico.view(a, R.drawable.ic_colorize, Ui.FG, 22), FrameLayout.LayoutParams(-1, -1))
+                setBackgroundColor(0xFFFDF1E6.toInt())
+                addView(Ico.view(a, R.drawable.ic_colorize, 0xFFC2410C.toInt(), 22), FrameLayout.LayoutParams(-1, -1))
             }
             else -> View(a).apply { setBackgroundColor(fixed(a)) }
         }
