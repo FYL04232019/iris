@@ -191,6 +191,26 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
   addEventListener('pagehide', (e) => leaving('pagehide' + (e.persisted ? '，进了往返缓存' : '')));
   addEventListener('pageshow', (e) => { if (e.persisted) L('info', '页面从往返缓存里回来了'); });
   addEventListener('unhandledrejection', (e) => L('error', '未处理的错误：' + (e.reason && e.reason.message || e.reason)));
+  // 诊断: is this page shown and focused, as the browser sees it, and do its timers come on time
+  // (a page the browser takes for a background one gets its timers slowed).
+  if (isTop || home) {
+    const vis = () => { let f = ''; try { f = document.hasFocus() ? '，有焦点' : '，没焦点'; } catch (e) { /* none */ } return document.visibilityState + f; };
+    L('info', '页面可见状态：' + vis());
+    document.addEventListener('visibilitychange', () => L('info', '可见状态变了：' + vis()));
+    addEventListener('focus', () => L('info', '页面拿到焦点'));
+    addEventListener('blur', () => L('info', '页面失去焦点'));
+    let tick = Date.now(), lateN = 0, lateMax = 0, told = 0;
+    setInterval(() => {
+      const n = Date.now();
+      const late = n - tick - 1000;
+      tick = n;
+      if (late <= 1000) return;
+      lateN++; lateMax = Math.max(lateMax, late);
+      if (n - told < 5000) return;
+      L('warn', '计时器晚到：' + lateN + ' 次晚了 1 秒以上，最多晚 ' + lateMax + ' ms（' + vis() + '）');
+      lateN = 0; lateMax = 0; told = n;
+    }, 1000);
+  }
   call(home ? { kind: 'boot' } : { kind: 'boot', url: location.href, top: isTop, rs: document.readyState, ms: Date.now() - t0 }).then((list) => {
     answered = true;
     L('info', '拿到 ' + (Array.isArray(list) ? list.length : 0) + ' 个脚本，等了 ' + (Date.now() - t0) + ' ms，现在页面状态 ' + document.readyState);

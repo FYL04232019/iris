@@ -15,7 +15,9 @@
     "nativeMessagingFromContent",
     "storage",
     "tabs",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "webRequest",
+    "webRequestBlocking"
   ],
   "background": {
     "scripts": [

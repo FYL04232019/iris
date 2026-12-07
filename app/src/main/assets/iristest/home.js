@@ -15,6 +15,12 @@
   frame.style.top = '0';
   frame.style.height = '100%';
   frame.src = 'sandbox.html#top=' + top + '&bottom=' + bottom;
+  // 诊断: the frame got another page (the script went somewhere in it rather than in a tab).
+  let loads = 0;
+  frame.addEventListener('load', () => {
+    loads++;
+    if (loads > 1) { try { bg.postMessage({ kind: 'diag-log', l: 'warn', x: '主页框里换了一页（第 ' + loads + ' 次加载）' }); } catch (e) { /* none */ } }
+  });
 
   const bg = browser.runtime.connect({ name: 'iris' });
   // To the frame: what the background sends, except other scripts' value changes.

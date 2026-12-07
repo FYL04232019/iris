@@ -213,6 +213,24 @@ async function request(port, m) {
 }
 const requests = new Map(); // rid → AbortController
 
+// A script on its own page (home.html, in the sandboxed frame) going to another address: in
+// Tampermonkey its page is a site's page and the whole tab goes there. Here only the frame would (and
+// the site, refusing to be framed, shows nothing): the address is opened in a new tab instead, and
+// the script's page stays.
+try {
+  const home = browser.runtime.getURL('home.html');
+  const own = browser.runtime.getURL('');
+  browser.webRequest.onBeforeRequest.addListener((d) => {
+    if (d.parentFrameId !== 0 || !String(d.documentUrl || '').startsWith(home) || d.url.startsWith(own)) return {};
+    D('info', d.tabId, d.documentUrl, '主页里的脚本要跳到 ' + d.url + '（' + (d.method || 'GET') + '）：改成开新标签');
+    browser.tabs.create({ url: d.url, active: true }).then(
+      (t) => D('info', d.tabId, d.documentUrl, '新标签开好了：E' + t.id),
+      (e) => D('error', d.tabId, d.documentUrl, '开新标签失败：' + (e && e.message || e)));
+    return { cancel: true };
+  }, { urls: ['<all_urls>'], types: ['sub_frame'] }, ['blocking']);
+  D('info', -1, '', '已在看主页框里的跳转');
+} catch (e) { D('error', -1, '', '看不了主页框里的跳转：' + (e && e.message || e)); }
+
 browser.tabs.onRemoved.addListener((tabId) => {
   tabData.delete(tabId);
   const o = opened.get(tabId);
