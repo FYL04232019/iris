@@ -41,6 +41,7 @@ object Tabs {
         app[session] = false
         homes += session
         session.open(IrisApp.instance.runtime)
+        Diag.iris(session, "新标签（＋，首页）")
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
         place(session)
         atHome = false
@@ -73,6 +74,7 @@ object Tabs {
         val session = GeckoSession()
         app[session] = asApp
         session.open(IrisApp.instance.runtime)
+        Diag.iris(session, "新标签（Iris 打开）" + if (asApp) "，原生模式" else "", url.orEmpty())
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
         place(session)
         if (url != null) { Desktop.prepare(session, url); session.loadUri(url) }
@@ -88,6 +90,7 @@ object Tabs {
     fun adopt(asApp: Boolean): GeckoSession {
         val session = GeckoSession()
         app[session] = asApp
+        Diag.iris(session, "新标签（网页自己打开：链接或 window.open）")
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
         place(session)
         showWhenOpen(session)
@@ -99,6 +102,7 @@ object Tabs {
         val i = list.indexOf(session)
         if (i < 0 || i == index) return
         index = i
+        Diag.iris(session, "切到这个标签")
         onChange?.invoke()
     }
 
@@ -114,6 +118,7 @@ object Tabs {
     fun close(session: GeckoSession) {
         val i = list.indexOf(session)
         if (i < 0) return
+        Diag.iris(session, "关掉标签")
         list.removeAt(i)
         if (i < index || (i == index && index >= list.size)) index--
         if (list.isEmpty()) index = -1
@@ -136,6 +141,7 @@ object Tabs {
                 // Unopened: GeckoView opens the session and loads the extension's address itself
                 // (an opened one it refuses, and tabs.create fails with "not supported").
                 val session = GeckoSession()
+                Diag.iris(session, "新标签（扩展打开：GM_openInTab）", createDetails.url.orEmpty())
                 watchClose(session, ext)
                 place(session)
                 // Shown once GeckoView has opened it: GeckoView.setSession would open it first.

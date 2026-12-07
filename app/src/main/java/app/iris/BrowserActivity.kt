@@ -356,6 +356,7 @@ class BrowserActivity : Activity() {
         val ext = IrisApp.instance.testExtension ?: return
         t.webExtensionController.setMessageDelegate(ext, object : org.mozilla.geckoview.WebExtension.MessageDelegate {
             override fun onConnect(port: org.mozilla.geckoview.WebExtension.Port) {
+                Diag.iris(t, "页面连上 Iris", urls[t].orEmpty())
                 ports[t] = port
                 port.setDelegate(object : org.mozilla.geckoview.WebExtension.PortDelegate {
                     override fun onPortMessage(message: Any, port: org.mozilla.geckoview.WebExtension.Port) {
@@ -367,6 +368,8 @@ class BrowserActivity : Activity() {
                         }
                         // 状态栏 → 截图: the screen just under the status bar, averaged, once the page has loaded.
                         if (m.optString("kind") == "shot") { runOnUiThread { shotUnderBar(t, port) }; return }
+                        // 诊断: which tab the extension calls this one (said once per page).
+                        if (m.optString("kind") == "diag-tab") { Diag.iris(t, "＝ 扩展里的 E" + m.optInt("ext"), urls[t].orEmpty()); return }
                         // 状态栏: the colour the page worked out (#rrggbb).
                         if (m.optString("kind") == "bar") {
                             val col = runCatching { android.graphics.Color.parseColor(m.optString("color")) }.getOrNull() ?: return
@@ -389,6 +392,7 @@ class BrowserActivity : Activity() {
                     }
 
                     override fun onDisconnect(port: org.mozilla.geckoview.WebExtension.Port) {
+                        Diag.iris(t, "页面和 Iris 断开", urls[t].orEmpty())
                         if (ports[t] === port) { ports.remove(t); menus.remove(t); runOnUiThread { reader.gone(t) } }
                     }
                 })
@@ -499,16 +503,21 @@ class BrowserActivity : Activity() {
             // A .user.js link: offered for installing instead of shown as text.
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
                 val uri = request.uri
+                val how = (if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) "新窗口" else "本标签") +
+                    (if (request.isRedirect) "，重定向" else "") + (if (request.hasUserGesture) "，手点的" else "") + (if (request.isDirectNavigation) "，直接打开" else "")
                 if (Regex("^https?://[^?#]+\\.user\\.js([?#].*)?$", RegexOption.IGNORE_CASE).matches(uri)) {
+                    Diag.iris(session, "跳转请求（$how）→ 拦下：是脚本，转去安装", uri)
                     runOnUiThread { ScriptInstall.fromUrl(this@BrowserActivity, uri) }
                     return org.mozilla.geckoview.GeckoResult.fromValue(org.mozilla.geckoview.AllowOrDeny.DENY)
                 }
                 // Onto a site wanting the other version (电脑 / 手机): the tab switches, then loads it
                 // anew (so the site is asked as the right kind of browser from its first request).
                 if (uri.startsWith("http") && Desktop.wants(this@BrowserActivity, uri) != Desktop.on(session)) {
+                    Diag.iris(session, "跳转请求（$how）→ 拦下：换成" + (if (Desktop.wants(this@BrowserActivity, uri)) "电脑版" else "手机版") + "再重新打开", uri)
                     runOnUiThread { Desktop.prepare(session, uri); session.loadUri(uri) }
                     return org.mozilla.geckoview.GeckoResult.fromValue(org.mozilla.geckoview.AllowOrDeny.DENY)
                 }
+                Diag.iris(session, "跳转请求（$how）→ 放行", uri)
                 return null
             }
 
@@ -519,6 +528,7 @@ class BrowserActivity : Activity() {
             // Followed from the start (before GeckoView opens it), so none of its first page is missed.
             override fun onNewSession(session: GeckoSession, uri: String): org.mozilla.geckoview.GeckoResult<GeckoSession> {
                 val t = Tabs.adopt(Tabs.isApp(session))
+                Diag.iris(session, "网页要开新标签 → " + Diag.tab(t), uri)
                 urls[t] = uri
                 watch(t)
                 return org.mozilla.geckoview.GeckoResult.fromValue(t)
@@ -527,12 +537,17 @@ class BrowserActivity : Activity() {
             // The address the tab is at, whenever it changes (a page load, or the page changing it itself).
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url.isNullOrEmpty()) return
+                if (urls[session] != url) Diag.iris(session, "地址变了", url)
                 urls[session] = url
                 if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar() }
             }
         }
         t.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onPageStop(session: GeckoSession, success: Boolean) {
+                Diag.iris(session, if (success) "页面加载完成" else "页面加载失败", urls[session].orEmpty(), if (success) "info" else "warn")
+            }
             override fun onPageStart(session: GeckoSession, url: String) {
+                Diag.iris(session, "页面开始加载", url)
                 urls[session] = url
                 History.visit(this@BrowserActivity, url)
                 if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) else applyMode(session) }
@@ -550,7 +565,9 @@ class BrowserActivity : Activity() {
                 val uses = BarColor.plan(this@BrowserActivity, urls[session]).optJSONArray("sources")?.let { a -> (0 until a.length()).any { a.optString(it) == BarColor.SHOT } } == true
                 if (uses) runOnUiThread { shotUnderBar(session, port) }
             }
-            override fun onCloseRequest(session: GeckoSession) { runOnUiThread { Tabs.close(session) } }
+            override fun onCloseRequest(session: GeckoSession) { Diag.iris(session, "网页要关掉自己（window.close）"); runOnUiThread { Tabs.close(session) } }
+            override fun onCrash(session: GeckoSession) { Diag.iris(session, "网页进程崩溃了", urls[session].orEmpty(), "error") }
+            override fun onKill(session: GeckoSession) { Diag.iris(session, "网页进程被系统杀掉了", urls[session].orEmpty(), "error") }
             // What the page hands over as a file: to the phone's 下载 folder.
             override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
                 runOnUiThread { Downloads.save(this@BrowserActivity, response) }

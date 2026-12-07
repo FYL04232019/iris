@@ -15,9 +15,12 @@ class IrisApp : Application() {
         super.onCreate()
         Thread { runCatching { Uploads.clean(this) } }.start()
         instance = this
+        Diag.load(this)
     }
 
-    val runtime: GeckoRuntime by lazy { GeckoRuntime.create(this) }
+    val runtime: GeckoRuntime by lazy {
+        GeckoRuntime.create(this).also { r -> runCatching { r.settings.setRemoteDebuggingEnabled(Diag.remote(this)) } }
+    }
 
     /** The built-in test extension, once it is installed (null until then). */
     var testExtension: WebExtension? = null
@@ -34,11 +37,12 @@ class IrisApp : Application() {
             .accept({ ext ->
                 if (ext == null) return@accept
                 testExtension = ext
+                Diag.add("Iris", "info", "", "", "扩展已装好（" + ext.metaData.version + "）")
                 Tabs.attach(ext)
                 talk(ext)
                 waiting.toList().forEach { it(ext) }
                 waiting.clear()
-            }, { e -> Log.e("Iris", "test extension not installed", e) })
+            }, { e -> Log.e("Iris", "test extension not installed", e); Diag.add("Iris", "error", "", "", "扩展没装上：" + e?.message) })
     }
 
     /** The extension's background page keeps a port open to Iris; Iris sends the scripts on it. */
@@ -50,12 +54,33 @@ class IrisApp : Application() {
         ext.setMessageDelegate(object : WebExtension.MessageDelegate {
             override fun onConnect(port: WebExtension.Port) {
                 background = port
+                Diag.add("Iris", "info", "", "", "扩展后台连上了")
                 port.setDelegate(object : WebExtension.PortDelegate {
-                    override fun onDisconnect(port: WebExtension.Port) { if (background === port) background = null }
+                    // 诊断: what the extension (its background and its pages) wrote in the log.
+                    override fun onPortMessage(message: Any, port: WebExtension.Port) {
+                        val m = message as? org.json.JSONObject ?: return
+                        if (m.optString("kind") != "diag") return
+                        val a = m.optJSONArray("items") ?: return
+                        for (i in 0 until a.length()) {
+                            val e = a.optJSONObject(i) ?: continue
+                            Diag.add(e.optString("s", "引擎"), e.optString("l", "info"), e.optString("tab"), e.optString("u"), e.optString("x"))
+                        }
+                    }
+                    override fun onDisconnect(port: WebExtension.Port) {
+                        if (background === port) background = null
+                        Diag.add("Iris", "warn", "", "", "扩展后台断开了")
+                    }
                 })
                 sendScripts()
+                tellDiag()
             }
         }, "iris")
+    }
+
+    /** 诊断 on or off, to the extension (it sends its part of the log only while on). */
+    fun tellDiag() {
+        val port = background ?: return
+        runCatching { port.postMessage(org.json.JSONObject().put("kind", "diag").put("on", Diag.on(this))) }
     }
 
     /** The scripts, to the extension's background: when it connects and whenever they change. */

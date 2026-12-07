@@ -853,7 +853,7 @@ class MainActivity : Activity() {
                 Sheet.Tile("隐私", ic(R.drawable.ic_privacy), on = Look.veil(c) != Look.VEIL_OFF, onIcon = ic(R.drawable.ic_privacy_on)) { privacySheet() },
                 Sheet.Tile("导入", ic(R.drawable.ic_import)) { importNav() },
                 Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
-            ))
+            ) + if (Lab.on(c)) listOf(Sheet.Tile("诊断", ic(R.drawable.ic_bug)) { startActivity(Intent(c, DiagActivity::class.java)) }) else emptyList())
             // The version; tapped five times in a row: 实验功能 on (or off again), marked after it.
             val ver = "Iris " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
             fun verText() = ver + if (Lab.on(c)) " · 实验" else ""
@@ -863,7 +863,7 @@ class MainActivity : Activity() {
                 val now = android.os.SystemClock.uptimeMillis()
                 taps = if (now - last < 600) taps + 1 else 1
                 last = now
-                if (taps >= 5) { taps = 0; Lab.set(c, !Lab.on(c)); (v as TextView).text = verText() }
+                if (taps >= 5) { taps = 0; Lab.set(c, !Lab.on(c)); (v as TextView).text = verText(); IrisApp.instance.tellDiag(); Diag.setRemote(c, Diag.remote(c)) }
             }
         }.show()
     }

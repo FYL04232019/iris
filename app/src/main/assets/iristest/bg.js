@@ -67,13 +67,37 @@ const fresh = async () => {
   if (loaded) return;
   await Promise.race([ready, new Promise((r) => setTimeout(r, 8000))]);
 };
+// 诊断 (实验功能): what the engine does, sent to Iris for its log (only while Iris says it is on).
+// A few at a time (a short wait gathers them); what came before the port: kept until it opens.
+let iris = null;
+let diagOn = false;
+let diagQ = [];
+let diagTimer = 0;
+const nameOf = (id) => { const s = scripts.find((x) => x.id === id); return s ? s.meta.name : String(id); };
+function D(lv, tab, url, text, src) {
+  if (!diagOn && iris) return;
+  diagQ.push({ s: src || '引擎', l: lv, tab: tab >= 0 ? 'E' + tab : '', u: String(url || '').slice(0, 300), x: String(text).slice(0, 1000) });
+  if (diagQ.length > 500) diagQ.splice(0, diagQ.length - 500);
+  if (!diagTimer) diagTimer = setTimeout(flushDiag, 150);
+}
+function flushDiag() {
+  diagTimer = 0;
+  if (!iris || !diagOn || !diagQ.length) { if (iris && !diagOn) diagQ = []; return; }
+  try { iris.postMessage({ kind: 'diag', items: diagQ }); diagQ = []; } catch (e) { /* next time */ }
+}
+self.addEventListener('error', (e) => D('error', -1, '', '后台报错：' + e.message + ' (' + e.filename + ':' + e.lineno + ')'));
+self.addEventListener('unhandledrejection', (e) => D('error', -1, '', '后台未处理的错误：' + (e.reason && e.reason.message || e.reason)));
+
 function listenToIris() {
   let port;
   try { port = browser.runtime.connectNative('iris'); } catch (e) { lastError = String(e && e.message || e); setTimeout(listenToIris, 1000); return; }
+  iris = port;
   port.onMessage.addListener((m) => {
-    if (m && m.kind === 'scripts' && Array.isArray(m.scripts)) useList(m.scripts);
+    if (m && m.kind === 'scripts' && Array.isArray(m.scripts)) { useList(m.scripts); D('info', -1, '', '收到脚本列表：' + m.scripts.length + ' 个（' + m.scripts.filter((x) => x.enabled).map((x) => x.meta.name).join('、') + '）'); }
+    if (m && m.kind === 'diag') { diagOn = !!m.on; flushDiag(); }
   });
   port.onDisconnect.addListener(() => {
+    if (iris === port) iris = null;
     lastError = '和 Iris 的连接断了' + (port.error ? '：' + port.error.message : '');
     setTimeout(listenToIris, 1000);
   });
@@ -201,13 +225,25 @@ browser.tabs.onRemoved.addListener((tabId) => {
 browser.runtime.onConnect.addListener((port) => {
   if (port.name !== 'iris') return;
   pages.set(port, new Set());
-  port.onDisconnect.addListener(() => pages.delete(port));
   const tabId = port.sender && port.sender.tab ? port.sender.tab.id : -1;
+  const purl = (port.sender && port.sender.url) || '';
+  const frame = port.sender && port.sender.frameId ? '（子框架 ' + port.sender.frameId + '）' : '';
+  D('info', tabId, purl, '页面连上后台' + frame + (tabId < 0 ? '；拿不到标签编号（GM_getTab/GM_saveTab 用不了）' : ''));
+  // Which tab the extension calls this one (the page passes it on to Iris for the log).
+  try { port.postMessage({ kind: 'you', tabId }); } catch (e) { /* gone */ }
+  port.onDisconnect.addListener(() => {
+    const ids = [...(pages.get(port) || [])].map(nameOf);
+    pages.delete(port);
+    D('info', tabId, purl, '页面和后台断开' + frame + (ids.length ? '（它跑着 ' + ids.join('、') + '）' : ''));
+  });
   port.onMessage.addListener(async (m) => {
     const reply = (result) => { try { port.postMessage({ cid: m.cid, result }); } catch (e) { /* gone */ } };
     switch (m.kind) {
       case 'boot': {
+        const t0 = Date.now();
+        D('info', tabId, purl, '页面要脚本' + frame + '：页面状态 ' + (m.rs || '?') + '，引擎起来后 ' + (m.ms == null ? '?' : m.ms) + ' ms' + (loaded ? '' : '；脚本列表还没到，等它'));
         await fresh();
+        if (!loaded) D('error', tabId, purl, '等了 ' + (Date.now() - t0) + ' ms 还没有脚本列表：' + lastError);
         const list = [];
         for (const s of scripts) {
           if (!s.enabled || !runsOn(s, m.url) || (!m.top && s.meta.noframes)) continue;
@@ -215,6 +251,7 @@ browser.runtime.onConnect.addListener((port) => {
           pages.get(port).add(s.id);
         }
         reply(list);
+        D('info', tabId, purl, '给了 ' + list.length + ' 个脚本' + (list.length ? '：' + list.map((x) => x.meta.name + '（' + (x.meta.runAt || 'document-idle') + '，' + Object.keys(x.values || {}).length + ' 个存值）').join('、') : '') + '，用时 ' + (Date.now() - t0) + ' ms');
         break;
       }
       case 'boot-home': {
@@ -228,7 +265,8 @@ browser.runtime.onConnect.addListener((port) => {
         break;
       }
       case 'set': {
-        if (!pages.get(port).has(m.id)) break;
+        if (!pages.get(port).has(m.id)) { D('warn', tabId, purl, '丢弃了一次存值：' + nameOf(m.id) + ' 的「' + m.key + '」（这页没登记这个脚本）'); break; }
+        D('info', tabId, purl, '存值：' + nameOf(m.id) + ' 的「' + m.key + '」' + (m.remove ? '删除' : '，' + (JSON.stringify(m.value) || '').length + ' 字节') + (m.at ? '，页面发出后 ' + (Date.now() - m.at) + ' ms 收到' : ''));
         const v = await values(m.id);
         const old = v[m.key];
         if (m.remove) delete v[m.key]; else v[m.key] = m.value;
@@ -243,19 +281,22 @@ browser.runtime.onConnect.addListener((port) => {
       case 'xhr-abort': { const c = requests.get(m.rid); if (c) c.abort(); break; }
       case 'open': {
         try {
+          D('info', tabId, purl, '脚本要开新标签（GM_openInTab）' + (m.active !== false ? '，切过去' : '，后台打开') + '：' + m.url);
           const tab = await browser.tabs.create({ url: m.url, active: m.active !== false });
           opened.set(tab.id, { port, hid: m.hid });
+          D('info', tabId, purl, '新标签开好了：E' + tab.id);
           reply({ ok: true, tabId: tab.id });
-        } catch (e) { reply({ ok: false, error: String(e && e.message || e) }); }
+        } catch (e) { D('error', tabId, purl, '开新标签失败：' + (e && e.message || e)); reply({ ok: false, error: String(e && e.message || e) }); }
         break;
       }
       case 'close-opened': {
         for (const [id, o] of opened) if (o.port === port && o.hid === m.hid) { try { await browser.tabs.remove(id); } catch (e) { /* gone */ } }
         break;
       }
-      case 'close-me': if (tabId >= 0) { try { await browser.tabs.remove(tabId); } catch (e) { /* gone */ } } break;
-      case 'get-tab': reply(tabData.get(tabId) || {}); break;
-      case 'save-tab': if (tabId >= 0) tabData.set(tabId, m.data || {}); break;
+      case 'close-me': D('info', tabId, purl, '脚本关掉自己的标签（window.close）'); if (tabId >= 0) { try { await browser.tabs.remove(tabId); } catch (e) { /* gone */ } } break;
+      case 'get-tab': { const d = tabData.get(tabId) || {}; D('info', tabId, purl, 'GM_getTab：' + (tabId < 0 ? '没有标签编号，给了空的' : (Object.keys(d).length ? '有 ' + Object.keys(d).join('、') : '空的'))); reply(d); break; }
+      case 'save-tab': D(tabId < 0 ? 'warn' : 'info', tabId, purl, 'GM_saveTab：' + (tabId < 0 ? '没有标签编号，没存上' : '存 ' + (Object.keys(m.data || {}).join('、') || '（空）'))); if (tabId >= 0) tabData.set(tabId, m.data || {}); break;
+      case 'diag-log': D(m.l || 'info', tabId, purl, m.x || '', m.s); break;
     }
   });
 });

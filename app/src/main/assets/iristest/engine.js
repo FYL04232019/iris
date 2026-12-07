@@ -8,6 +8,11 @@
 // ---------------------------------------------------------------------------------------------
 globalThis.__irisEngine = (bg, nativePort, home) => {
   const isTop = window.top === window;
+  const t0 = Date.now();
+  // 诊断: a line for Iris's log (the background drops it while 诊断 is off).
+  const L = (lv, text, src) => { try { bg.postMessage({ kind: 'diag-log', l: lv, x: String(text).slice(0, 1000), s: src }); } catch (e) { /* gone */ } };
+  let sets = 0;
+  let lastSet = 0;
   let seq = 0;
   const waiting = new Map();
   const call = (msg) => new Promise((resolve) => { const cid = ++seq; waiting.set(cid, resolve); bg.postMessage({ ...msg, cid }); });
@@ -41,6 +46,9 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
       if (!v) return;
       if (m.value === undefined) delete v[m.key]; else v[m.key] = m.value;
       changed(m.id, m.key, m.old, m.value, true);
+    } else if (m.kind === 'you') {
+      // Which tab the extension calls this one: told to Iris (top page), so the log ties them together.
+      if (isTop && nativePort) { try { nativePort.postMessage({ kind: 'diag-tab', ext: m.tabId }); } catch (e) { /* none */ } }
     } else if (m.kind === 'tab-closed') {
       const h = handles.get(m.hid);
       if (h) { h.closed = true; handles.delete(m.hid); if (typeof h.onclose === 'function') { try { h.onclose(); } catch (e) { console.error(e); } } }
@@ -67,13 +75,15 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
     const setValue = (key, value) => {
       const old = v[key];
       v[key] = copy(value);
-      bg.postMessage({ kind: 'set', id: s.id, key, value: v[key] });
+      sets++; lastSet = Date.now();
+      bg.postMessage({ kind: 'set', id: s.id, key, value: v[key], at: lastSet });
       changed(s.id, key, old, value, false);
     };
     const deleteValue = (key) => {
       const old = v[key];
       delete v[key];
-      bg.postMessage({ kind: 'set', id: s.id, key, remove: true });
+      sets++; lastSet = Date.now();
+      bg.postMessage({ kind: 'set', id: s.id, key, remove: true, at: lastSet });
       changed(s.id, key, old, undefined, false);
     };
     const xhr = (d) => {
@@ -131,14 +141,30 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
     return g;
   };
 
+  // A script's console: as ever, and into the log (诊断), marked with the script's name.
+  const show = (a) => a.map((x) => {
+    if (x instanceof Error) return x.message + (x.stack ? ' @ ' + String(x.stack).split('\n')[0] : '');
+    if (typeof x === 'object') { try { return JSON.stringify(x); } catch (e) { return String(x); } }
+    return String(x);
+  }).join(' ');
+  const consoleFor = (s) => {
+    const c = Object.create(console);
+    for (const [k, lv] of [['log', 'info'], ['info', 'info'], ['debug', 'info'], ['warn', 'warn'], ['error', 'error']]) {
+      c[k] = (...a) => { try { console[k](...a); } catch (e) { /* none */ } L(lv, s.meta.name + '：' + show(a), '脚本'); };
+    }
+    return c;
+  };
   const run = (s) => {
     const g = api(s);
+    g.console = consoleFor(s);
     const names = Object.keys(g);
+    L('info', '运行 ' + s.meta.name + '（' + (s.meta.runAt || 'document-idle') + '，页面状态 ' + document.readyState + '，引擎起来后 ' + (Date.now() - t0) + ' ms）');
     try {
       const fn = new Function(...names, s.code + '\n//# sourceURL=' + encodeURIComponent(s.meta.name) + '.user.js');
       fn.apply(window, names.map((n) => g[n]));
     } catch (e) {
       console.error('[Iris] ' + s.meta.name + ':', e);
+      L('error', s.meta.name + ' 运行出错：' + (e && e.message || e) + (e && e.stack ? ' @ ' + String(e.stack).split('\n')[0] : ''), '脚本');
       if (home && globalThis.__irisSay) globalThis.__irisSay(s.meta.name + ' 没跑起来：' + (e && e.message || e));
     }
   };
@@ -159,8 +185,15 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
   const say = (t) => { if (home && globalThis.__irisSay) globalThis.__irisSay(t); };
   let answered = false;
   if (home) setTimeout(() => { if (!answered) say('后台 8 秒没回应（脚本没拿到）'); }, 8000);
-  call(home ? { kind: 'boot' } : { kind: 'boot', url: location.href, top: isTop }).then((list) => {
+  // Leaving: how many writes this page sent, and how long before (did the last ones get there?).
+  const leaving = (how) => L('info', '页面要离开（' + how + '）：本页发出 ' + sets + ' 次存值' + (lastSet ? '，最后一次在 ' + (Date.now() - lastSet) + ' ms 前' : ''));
+  addEventListener('beforeunload', () => leaving('beforeunload'));
+  addEventListener('pagehide', (e) => leaving('pagehide' + (e.persisted ? '，进了往返缓存' : '')));
+  addEventListener('pageshow', (e) => { if (e.persisted) L('info', '页面从往返缓存里回来了'); });
+  addEventListener('unhandledrejection', (e) => L('error', '未处理的错误：' + (e.reason && e.reason.message || e.reason)));
+  call(home ? { kind: 'boot' } : { kind: 'boot', url: location.href, top: isTop, rs: document.readyState, ms: Date.now() - t0 }).then((list) => {
     answered = true;
+    L('info', '拿到 ' + (Array.isArray(list) ? list.length : 0) + ' 个脚本，等了 ' + (Date.now() - t0) + ' ms，现在页面状态 ' + document.readyState);
     if (list && list.error) { say(list.error); return; }
     if (home && (!list || !list.length)) say('没找到这个脚本，或者它停用了');
     (Array.isArray(list) ? list : []).forEach(whenReady);
