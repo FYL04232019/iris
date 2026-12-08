@@ -31,11 +31,11 @@ class DiagActivity : Activity() {
     private var words = ""
     private lateinit var list: ListView
     private lateinit var count: TextView
-    private val kinds = listOf("全部", "错误", "Iris", "引擎", "脚本")
+    private val kinds = listOf("全部", "错误", "Iris", "引擎", "脚本", "网络")
     private val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT)
 
     private fun fits(e: Diag.E): Boolean {
-        val k = when (kind) { 1 -> e.lv == "error" || e.lv == "warn"; 2 -> e.src == "Iris"; 3 -> e.src == "引擎"; 4 -> e.src == "脚本"; else -> true }
+        val k = when (kind) { 1 -> e.lv == "error" || e.lv == "warn"; 2 -> e.src == "Iris"; 3 -> e.src == "引擎"; 4 -> e.src == "脚本"; 5 -> e.src == "网络"; else -> true }
         if (!k) return false
         if (words.isBlank()) return true
         return words.split(' ').filter { it.isNotBlank() }.all { w -> e.text.contains(w, true) || e.url.contains(w, true) || e.tab.equals(w, true) }
@@ -58,7 +58,7 @@ class DiagActivity : Activity() {
             val sb = SpannableStringBuilder()
             fun put(t: String, c: Int) { val a = sb.length; sb.append(t); sb.setSpan(ForegroundColorSpan(c), a, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             put(time.format(Date(e.t)) + " ", Ui.MUTED)
-            put("[$tag] ", when (e.src) { "Iris" -> Ui.ACCENT; "脚本" -> 0xFF7E3FC4.toInt(); else -> 0xFF2E7D3A.toInt() })
+            put("[$tag] ", when (e.src) { "Iris" -> Ui.ACCENT; "脚本" -> 0xFF7E3FC4.toInt(); "网络" -> 0xFF0E7490.toInt(); else -> 0xFF2E7D3A.toInt() })
             put(e.text, color)
             if (e.url.isNotEmpty()) put("\n" + e.url, Ui.MUTED)
             v.text = sb
@@ -136,7 +136,7 @@ class DiagActivity : Activity() {
             }, LinearLayout.LayoutParams(-2, Ui.dp(c, 32)).apply { rightMargin = Ui.dp(c, 6) })
         }
         paintChips()
-        head.addView(chips)
+        head.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
         val find = EditText(c).apply {
             hint = "筛选：标签 T3 / E12、脚本名、网址、字…"
             setSingleLine()

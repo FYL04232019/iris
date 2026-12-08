@@ -255,6 +255,27 @@ try {
   D('info', -1, '', '已在看主页框里的跳转');
 } catch (e) { D('error', -1, '', '看不了主页框里的跳转：' + (e && e.message || e)); }
 
+// 诊断: the requests pages make that do things (page loads, frames, XHR/fetch, beacons, form
+// posts), one line each when it ends: method, address, what it was, and how it ended (status, or the
+// error, e.g. NS_BINDING_ABORTED when the page went before it finished). No bodies, no headers.
+const netStart = new Map();
+const NET_TYPES = ['main_frame', 'sub_frame', 'xmlhttprequest', 'beacon', 'ping', 'other'];
+try {
+  const watched = (d) => d.tabId >= 0 && !(iris && !diagOn);
+  browser.webRequest.onBeforeRequest.addListener((d) => {
+    if (watched(d)) netStart.set(d.requestId, Date.now());
+  }, { urls: ['<all_urls>'], types: NET_TYPES });
+  const end = (d, how, lv) => {
+    const t0 = netStart.get(d.requestId);
+    netStart.delete(d.requestId);
+    if (t0 == null) return;
+    D(lv, d.tabId, d.documentUrl || d.originUrl || '', d.method + ' ' + d.url + '（' + d.type + (d.frameId ? '，子框架' : '') + '）→ ' + how + '，' + (Date.now() - t0) + ' ms', '网络');
+  };
+  browser.webRequest.onCompleted.addListener((d) => end(d, String(d.statusCode), d.statusCode >= 400 ? 'warn' : 'info'), { urls: ['<all_urls>'], types: NET_TYPES });
+  browser.webRequest.onBeforeRedirect.addListener((d) => end(d, d.statusCode + ' 转到 ' + d.redirectUrl, 'info'), { urls: ['<all_urls>'], types: NET_TYPES });
+  browser.webRequest.onErrorOccurred.addListener((d) => end(d, '没完成：' + d.error, 'error'), { urls: ['<all_urls>'], types: NET_TYPES });
+} catch (e) { D('error', -1, '', '看不了网络请求：' + (e && e.message || e)); }
+
 browser.tabs.onRemoved.addListener((tabId) => {
   tabData.delete(tabId);
   const o = opened.get(tabId);
