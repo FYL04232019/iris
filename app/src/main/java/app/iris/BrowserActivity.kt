@@ -18,7 +18,7 @@ import org.mozilla.geckoview.GeckoView
 class BrowserActivity : Activity() {
     private lateinit var view: GeckoView
     private lateinit var address: EditText
-    private lateinit var star: View
+    private lateinit var go: View
     private lateinit var stage: android.widget.FrameLayout
     private lateinit var head: LinearLayout
     private lateinit var strip: View
@@ -45,7 +45,10 @@ class BrowserActivity : Activity() {
         }
         address = EditText(c).apply {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            setOnFocusChangeListener { _, has -> if (has) showBar(true) }
+            // Shown: the site (its host; ⚠ before it when the page is not https). Editing: the whole address.
+            setOnFocusChangeListener { _, has ->
+                if (has) { showBar(true); setText(Tabs.current?.let { urls[it] } ?: ""); selectAll() } else showAddress()
+            }
             setSingleLine()
             textSize = 14f
             inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
@@ -62,12 +65,12 @@ class BrowserActivity : Activity() {
             }
         }
         bar.addView(address, LinearLayout.LayoutParams(0, Ui.dp(c, 56), 1f))
-        // ☆: adds this page to the home page (★ when it is there already: change or remove it).
-        star = Ico.view(c, R.drawable.ic_star, Ui.FG).apply {
+        // ⟳: the page again; while it is loading, ✕ stops it.
+        go = Ico.view(c, R.drawable.ic_refresh, Ui.FG).apply {
             background = Ui.round(c, Ui.CARD, 28)
-            setOnClickListener { addToHome() }
+            setOnClickListener { Tabs.current?.let { t -> if (loading[t] == true) t.stop() else t.reload() } }
         }
-        bar.addView(star, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 8) })
+        bar.addView(go, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 8) })
         head.addView(bar)
         // App mode's status bar (its colour the page's); browse mode: gone.
         strip = View(c).apply {
@@ -165,8 +168,8 @@ class BrowserActivity : Activity() {
         val app = Tabs.isApp(s)
         applyMode(s)
         // Each tab keeps its own address; switching shows it (switching never reloads the page).
-        address.setText(urls[s] ?: "")
-        paintStar()
+        showAddress()
+        paintGo()
         view.releaseSession()
         view.setSession(s)
         // (GeckoView hands the page's form fields to Android's autofill itself.)
@@ -432,7 +435,9 @@ class BrowserActivity : Activity() {
             if (Lab.on(c)) items += Sheet.Tile("阅读", ic(R.drawable.ic_read), on = reader.session === t, onIcon = ic(R.drawable.ic_read_on)) {
                 if (reader.session === t) reader.stop() else reader.start(t)
             }
-            items += Sheet.Tile("刷新", ic(R.drawable.ic_refresh)) { t.reload() }
+            // 收藏: this page on Iris's home page (filled once it is there: a tap changes or removes it).
+            val saved = Nav.find(u) != null
+            items += Sheet.Tile("收藏", ic(R.drawable.ic_star), on = saved, onIcon = ic(R.drawable.ic_star_on)) { addToHome() }
             items += Sheet.Tile("复制", ic(R.drawable.ic_copy)) {
                 getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(android.content.ClipData.newPlainText("网址", u))
@@ -462,13 +467,27 @@ class BrowserActivity : Activity() {
         val t = Tabs.current ?: return
         val u = urls[t] ?: ""
         if (u.isBlank() || u.startsWith("about:")) return
-        SiteEdit.open(this, titles[t] ?: "", u.substringBefore("#iris"), existing = Nav.find(u)) { paintStar() }
+        SiteEdit.open(this, titles[t] ?: "", u.substringBefore("#iris"), existing = Nav.find(u)) { }
     }
 
-    private fun paintStar() {
-        val u = Tabs.current?.let { urls[it] }
-        val on = Nav.find(u) != null
-        star.foreground = Centered(Ico.of(this, if (on) R.drawable.ic_star_on else R.drawable.ic_star, if (on) Ui.ACCENT else Ui.FG), Ui.dp(this, 22))
+    /** Each tab: loading now (⟳ is ✕ then). */
+    private val loading = java.util.WeakHashMap<GeckoSession, Boolean>()
+
+    private fun paintGo() {
+        val on = Tabs.current?.let { loading[it] } == true
+        go.foreground = Centered(Ico.of(this, if (on) R.drawable.ic_close else R.drawable.ic_refresh, Ui.FG), Ui.dp(this, 22))
+    }
+
+    /** The address box, not being edited: the site's host (⚠ before it on a page that is not https); other addresses whole. */
+    private fun showAddress() {
+        if (address.hasFocus()) return
+        val u = Tabs.current?.let { urls[it] } ?: ""
+        val uri = runCatching { android.net.Uri.parse(u) }.getOrNull()
+        val web = uri?.scheme == "http" || uri?.scheme == "https"
+        address.setText(if (web && !uri?.host.isNullOrEmpty()) uri!!.host else u)
+        val warn = web && uri?.scheme == "http"
+        address.setCompoundDrawablesRelative(if (warn) Ico.of(this, R.drawable.ic_warning, Ui.FG).apply { setBounds(0, 0, Ui.dp(this@BrowserActivity, 20), Ui.dp(this@BrowserActivity, 20)) } else null, null, null, null)
+        address.compoundDrawablePadding = Ui.dp(this, 8)
     }
 
     // A page's file upload: Android's own picker; [done] gets what was picked (nothing: cancelled).
@@ -542,18 +561,21 @@ class BrowserActivity : Activity() {
                 if (url.isNullOrEmpty()) return
                 if (urls[session] != url) Diag.iris(session, "地址变了", url)
                 urls[session] = url
-                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar() }
+                if (session === shown) runOnUiThread { showAddress() }
             }
         }
         t.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStop(session: GeckoSession, success: Boolean) {
+                loading[session] = false
+                if (session === shown) runOnUiThread { paintGo() }
                 Diag.iris(session, if (success) "页面加载完成" else "页面加载失败", urls[session].orEmpty(), if (success) "info" else "warn")
             }
             override fun onPageStart(session: GeckoSession, url: String) {
                 Diag.iris(session, "页面开始加载", url)
                 urls[session] = url
                 History.visit(this@BrowserActivity, url)
-                if (session === shown) runOnUiThread { if (!address.hasFocus()) address.setText(url); paintStar(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) else applyMode(session) }
+                loading[session] = true
+                if (session === shown) runOnUiThread { showAddress(); paintGo(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) else applyMode(session) }
             }
         }
         t.contentDelegate = object : GeckoSession.ContentDelegate {
