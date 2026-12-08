@@ -227,6 +227,16 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
   // No text of the page: only how many letters it shows.
   addEventListener('securitypolicyviolation', (e) => L('warn', '网页的安全规则挡下了：' + e.violatedDirective + ' ' + String(e.blockedURI || '').slice(0, 200)));
   if (isTop && !home) {
+    // How the page itself came: over which protocol, how many bytes (on the wire, packed, unpacked),
+    // how long (a page cut off on the way: few bytes, done early).
+    const nav = () => {
+      try {
+        const n = performance.getEntriesByType('navigation')[0];
+        if (!n) return '';
+        return '｜页面本身：' + (n.nextHopProtocol || '?') + '，传输 ' + n.transferSize + ' 字节，正文压缩后 ' + n.encodedBodySize + '、解开 ' + n.decodedBodySize + ' 字节，' +
+          '首字节 ' + Math.round(n.responseStart - n.requestStart) + ' ms，收完 ' + Math.round(n.responseEnd - n.requestStart) + ' ms' + (n.type && n.type !== 'navigate' ? '，' + n.type : '');
+      } catch (e) { return ''; }
+    };
     const shape = (when) => {
       try {
         const b = document.body;
@@ -246,7 +256,7 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
           (cls(document.documentElement) ? '，html 类 ' + cls(document.documentElement) : '') + (cls(b) ? '，body 类 ' + cls(b) : '') +
           '，框架 ' + frames + ' 个' + (document.querySelector('noscript') ? '，有 noscript' : '') +
           (refresh ? '，meta 刷新 ' + String(refresh.content || '').slice(0, 120) : '') +
-          '；内嵌脚本 ' + inl.length + ' 段共 ' + inlBytes + ' 字；外部脚本 ' + ext.length + ' 个' + (ext.length ? '：' + ext.slice(0, 12).join('，') : ''));
+          '；内嵌脚本 ' + inl.length + ' 段共 ' + inlBytes + ' 字；外部脚本 ' + ext.length + ' 个' + (ext.length ? '：' + ext.slice(0, 12).join('，') : '') + nav());
       } catch (e) { L('warn', '页面结构看不了：' + (e && e.message || e)); }
     };
     const later = () => { setTimeout(() => shape('加载完 3 秒'), 3000); setTimeout(() => shape('加载完 10 秒'), 10000); };
