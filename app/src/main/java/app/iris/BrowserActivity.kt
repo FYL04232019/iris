@@ -191,14 +191,7 @@ class BrowserActivity : Activity() {
 
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
         tapAway.watch(e)
-        when (val r = reader.touch(e)) {
-            Reader.EAT -> return true
-            is android.view.MotionEvent -> { route(r); r.recycle() }
-        }
-        return route(e)
-    }
-
-    private fun route(e: android.view.MotionEvent): Boolean {
+        if (reader.touch(e)) return true
         val mine = edge.handle(e) { m ->
             val cancel = android.view.MotionEvent.obtain(m).apply { action = android.view.MotionEvent.ACTION_CANCEL }
             super.dispatchTouchEvent(cancel)
