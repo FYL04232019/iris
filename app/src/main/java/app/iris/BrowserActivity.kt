@@ -41,7 +41,7 @@ class BrowserActivity : Activity() {
             // Not lined up by their text baselines (that pushed the round buttons down and cut them off).
             isBaselineAligned = false
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(c, 12), Ui.dp(c, 8), Ui.dp(c, 12), Ui.dp(c, 8))
+            setPadding(Ui.dp(c, 16), Ui.dp(c, 8), Ui.dp(c, 16), Ui.dp(c, 8))
         }
         address = EditText(c).apply {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -50,7 +50,7 @@ class BrowserActivity : Activity() {
             textSize = 14f
             inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
-            background = Ui.round(c, Ui.CARD, 18)
+            background = Ui.round(c, Ui.CARD, 28)
             setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 16), 0)
             setOnEditorActionListener { _, _, _ ->
                 var u = text.toString().trim()
@@ -61,13 +61,13 @@ class BrowserActivity : Activity() {
                 true
             }
         }
-        bar.addView(address, LinearLayout.LayoutParams(0, Ui.dp(c, 36), 1f))
+        bar.addView(address, LinearLayout.LayoutParams(0, Ui.dp(c, 56), 1f))
         // ☆: adds this page to the home page (★ when it is there already: change or remove it).
         star = Ico.view(c, R.drawable.ic_star, Ui.FG).apply {
-            background = Ui.round(c, Ui.CARD, 18)
+            background = Ui.round(c, Ui.CARD, 28)
             setOnClickListener { addToHome() }
         }
-        bar.addView(star, LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36)).apply { leftMargin = Ui.dp(c, 8) })
+        bar.addView(star, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 8) })
         head.addView(bar)
         // App mode's status bar (its colour the page's); browse mode: gone.
         strip = View(c).apply {

@@ -50,7 +50,7 @@ class MainActivity : Activity() {
         Nav.load(c)
         val col = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(c, 16), Ui.dp(c, 12), Ui.dp(c, 16), Ui.dp(c, 24))
+            setPadding(Ui.dp(c, 16), Ui.dp(c, 8), Ui.dp(c, 16), Ui.dp(c, 24))
         }
         search = EditText(c).apply {
             // A search box, not a form: no autofill offer when it is tapped.
@@ -60,7 +60,7 @@ class MainActivity : Activity() {
             textSize = 15f
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
-            background = Ui.round(c, Ui.CARD, 22)
+            background = Ui.round(c, Ui.CARD, 28)
             setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 16), 0)
             setOnEditorActionListener { _, _, _ ->
                 val q = text.toString().trim()
@@ -70,17 +70,17 @@ class MainActivity : Activity() {
         }
         // The search box, and ⋯ beside it for what is seldom used (export, import, the engine checks).
         val top = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(search, LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1f))
+        top.addView(search, LinearLayout.LayoutParams(0, Ui.dp(c, 56), 1f))
         more = Ico.view(c, R.drawable.ic_more, Ui.FG).apply {
-            background = Ui.round(c, Ui.CARD, 22)
+            background = Ui.round(c, Ui.CARD, 28)
             setOnClickListener { moreMenu() }
         }
         eye = Ico.view(c, R.drawable.ic_eye, Color.WHITE).apply {
-            background = Ui.round(c, Ui.ACCENT, 22)
+            background = Ui.round(c, Ui.ACCENT, 28)
             contentDescription = "关闭隐私遮挡"
             setOnClickListener { Look.setVeil(c, Look.VEIL_OFF); render() }
         }
-        top.addView(eye, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
+        top.addView(eye, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 8) })
         tabsBtn = View(c).apply {
             foreground = android.graphics.drawable.LayerDrawable(arrayOf(tabsGlyph)).apply {
                 val i = Ui.dp(c, 11); setLayerInset(0, i, i, i, i)
@@ -89,9 +89,9 @@ class MainActivity : Activity() {
             setOnClickListener { grid.show() }
             visibility = View.GONE
         }
-        top.addView(tabsBtn, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
-        top.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)).apply { leftMargin = Ui.dp(c, 8) })
-        col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)))
+        top.addView(tabsBtn, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 8) })
+        top.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 8) })
+        col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
         list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
         col.clipChildren = false
         col.addView(list, LinearLayout.LayoutParams(-1, -2))
@@ -102,11 +102,11 @@ class MainActivity : Activity() {
         outer = FrameLayout(c).apply { setBackgroundColor(Ui.BG); addView(backdrop, FrameLayout.LayoutParams(-1, -1)); addView(scroll) }
         // + (bottom right, Material 3's FAB one size down): add a site, install an app, a new group.
         fab = Ico.view(c, R.drawable.ic_add, Color.WHITE, 24).apply {
-            background = Ui.round(c, Ui.ACCENT, 14)
+            background = Ui.round(c, Ui.ACCENT, 16)
             elevation = Ui.dp(c, 3).toFloat()
             setOnClickListener { addMenu() }
         }
-        outer.addView(fab, FrameLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48), Gravity.BOTTOM or Gravity.END).apply {
+        outer.addView(fab, FrameLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56), Gravity.BOTTOM or Gravity.END).apply {
             rightMargin = Ui.dp(c, 16); bottomMargin = Ui.dp(c, 16)
         })
         // Above the gesture bar; the list's end clears the button.
@@ -452,9 +452,9 @@ class MainActivity : Activity() {
         busy = Look.busy(this)
         // The search box and ⋯ let the background show a little through them when it is a picture.
         val field = Look.field(this)
-        search.background = Ui.round(this, field, 22)
-        more.background = Ui.round(this, field, 22)
-        tabsBtn.background = Ui.round(this, field, 22)
+        search.background = Ui.round(this, field, 28)
+        more.background = Ui.round(this, field, 28)
+        tabsBtn.background = Ui.round(this, field, 28)
         val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look)
         render()

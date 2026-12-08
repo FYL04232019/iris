@@ -71,8 +71,8 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     private val tabs = Glyph(Ui.FG)
     private val backBtn: View
     private val forwardBtn: View
-    private val h = Ui.dp(a, 44)
-    private val gap = Ui.dp(a, 8)
+    private val h = Ui.dp(a, 64)
+    private val gap = Ui.dp(a, 16)
 
     /** The toolbar's own buttons (put aside while reading). */
     private val tools = mutableListOf<View>()
@@ -103,7 +103,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     }
 
     /** Its fill follows the home page's look (外观), so it is read again each time it comes up. */
-    private fun paint() { pill.background = Ui.round(a, Look.field(a), 22) }
+    private fun paint() { pill.background = Ui.round(a, Look.field(a), 32) }
 
     init {
         fun button(d: Drawable, go: () -> Unit): View = View(a).apply {
@@ -118,7 +118,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         button(Ico.of(a, R.drawable.ic_menu, Ui.FG), onMenu)
         paint()
         val root = a.window.decorView as ViewGroup
-        val side = Ui.dp(a, 12)
+        val side = Ui.dp(a, 16)
         root.addView(view, FrameLayout.LayoutParams(-1, h + 2 * pad, Gravity.BOTTOM).apply { leftMargin = side - pad; rightMargin = side - pad; bottomMargin = gap - pad })
         view.setOnApplyWindowInsetsListener { v, insets ->
             val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
