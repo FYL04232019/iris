@@ -268,7 +268,7 @@ class BrowserActivity : Activity() {
         if (android.os.SystemClock.uptimeMillis() < quietUntil) return
         if (y <= 0) { showBar(true); return }
         moved = if (moved == 0 || (dy > 0) == (moved > 0)) moved + dy else dy
-        val step = toolbar.byBar(48)
+        val step = toolbar.scrollStep
         if (moved > step && bar.visibility == android.view.View.VISIBLE) showBar(false)
         else if (moved < -step && bar.visibility != android.view.View.VISIBLE) showBar(true)
     }

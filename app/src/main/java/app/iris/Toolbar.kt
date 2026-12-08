@@ -73,12 +73,19 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     private val forwardBtn: View
     private val h = Ui.dp(a, 64)
 
-    /**
-     * The gestures' distances, set when the toolbar was 44 high, kept in the same proportion to its
-     * height (old dp × height / 44).
-     */
-    fun byBar(oldDp: Int): Int = Math.round(h * oldDp / 44f)
+    /** Between the toolbar and the gesture bar. */
     private val gap = Ui.dp(a, 16)
+
+    // The gestures, in the toolbar's own measures (h: its height, gap: the room under it); from the
+    // bottom edge (the gesture bar's top, or the keyboard's).
+    /** Down: up to here it comes up from (swipe up), or the pages move (swipe sideways). */
+    val stripHeight get() = h + gap
+    /** Up: the toolbar, the room under it and as much again above it take a swipe down or sideways. */
+    val openZone get() = gap + 2 * h
+    /** How far a page scrolls one way before the toolbar goes, or comes back. */
+    val scrollStep get() = h
+    /** Let go past half of its way above the bottom edge: it opens (else it goes back down). */
+    fun pastHalf(): Boolean = pulled() - (full() - (h + gap)) >= 0.5f * (h + gap)
 
     /** The toolbar's own buttons (put aside while reading). */
     private val tools = mutableListOf<View>()
@@ -409,13 +416,12 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         var up = false
     }
 
-    /** On the toolbar, or within the strip just above it (64dp: twice the strip it comes up from). */
-    fun near(e: MotionEvent): Boolean {
+    /** Up: within its width, from the bottom edge to [openZone] above it. */
+    fun near(e: MotionEvent, bottom: Int): Boolean {
         if (!shown) return false
         val r = android.graphics.Rect()
         if (!pill.getGlobalVisibleRect(r)) return false
-        r.top -= byBar(64)
-        return r.contains(e.rawX.toInt(), e.rawY.toInt())
+        return e.rawX >= r.left && e.rawX <= r.right && e.rawY <= bottom && e.rawY >= bottom - openZone
     }
 
     fun contains(e: MotionEvent): Boolean {
@@ -501,9 +507,9 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
                 if (covered()) { mode = Mode.NONE; return false }
                 // Reading: the capsule's touches are its own (tap, long press to move it).
                 if (bar.reading && bar.contains(e)) { mode = Mode.NONE; return false }
-                onBar = !bar.reading && bar.near(e)
                 val bottom = stripBottom()
-                val inStrip = !bar.shown && e.rawY <= bottom && e.rawY >= bottom - bar.byBar(32)
+                onBar = !bar.reading && bar.near(e, bottom)
+                val inStrip = !bar.shown && e.rawY <= bottom && e.rawY >= bottom - bar.stripHeight
                 val w = a.window.decorView.width
                 upAllowed = inStrip && e.rawX >= w / 3f && e.rawX <= w * 2f / 3f
                 mode = if (inStrip || onBar) Mode.MAYBE else Mode.NONE
@@ -551,7 +557,7 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
                         val open = when {
                             vy < -still -> true
                             vy > still -> false
-                            else -> bar.pulled() >= bar.byBar(24)
+                            else -> bar.pastHalf()
                         }
                         if (open) bar.show() else bar.hide()
                         return true
