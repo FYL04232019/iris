@@ -100,7 +100,7 @@ class MainActivity : Activity() {
         // The background picture (外观 → 自选图片) sits behind everything.
         backdrop = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
         outer = FrameLayout(c).apply { setBackgroundColor(Ui.BG); addView(backdrop, FrameLayout.LayoutParams(-1, -1)); addView(scroll) }
-        // + (bottom right, Material 3's FAB one size down): add a site, install an app, a new group.
+        // + (bottom right, Material 3's FAB, 56): add a site, install an app, a new group.
         fab = Ico.view(c, R.drawable.ic_add, Color.WHITE, 24).apply {
             background = Ui.round(c, Ui.ACCENT, 16)
             elevation = Ui.dp(c, 3).toFloat()

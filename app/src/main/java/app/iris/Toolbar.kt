@@ -152,16 +152,24 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         private set
 
     // ---- 阅读: while a page reads itself, the capsule is its control ----
-    // Small (as it was, 92 × h): reading, the percentage (a tap opens it); stopped, ▶ (a tap reads on);
-    // the progress runs round its outline, from the top's middle, clockwise.
-    // Open: ▶/‖ · progress line · percentage · speed · ✕ (a touch elsewhere closes it again).
+    // A control (56 high, as the home page's +), small or open; the progress runs round its outline,
+    // from the top's middle, clockwise.
+    // Small (80 wide): reading, the percentage (a tap opens it); stopped, ▶ (a tap reads on).
+    // Open (the toolbar's width): percentage · speed slider · speed · ✕ (a touch elsewhere closes it).
     private val ring = Ring(a)
     private val readBtn = View(a).apply { background = Ui.ripple(a); foreground = ring }
-    private val readLine = View(a).apply { background = Line(a) }
+    private val readSlider = android.widget.SeekBar(a).apply {
+        max = Reader.SPEEDS.size - 1
+        progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+        thumbTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+        progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Ui.LINE)
+    }
     private val readPct = Ui.text(a, "", 13f, Ui.FG, bold = true).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val readSpeed = Ui.text(a, "", 14f, Ui.ACCENT, bold = true).apply { gravity = Gravity.CENTER; background = Ui.ripple(a) }
+    private val readSpeed = Ui.text(a, "", 14f, Ui.ACCENT, bold = true).apply { gravity = Gravity.CENTER }
     private val readClose = View(a).apply { background = Ui.ripple(a); foreground = Centered(Ico.of(a, R.drawable.ic_close, Ui.FG), Ui.dp(a, 24)) }
-    private val reads = listOf(readBtn, readLine, readPct, readSpeed, readClose)
+    private val reads = listOf(readBtn, readPct, readSlider, readSpeed, readClose)
+    /** The reading capsule's height: a control's (the home page's + is 56). */
+    private val ch = Ui.dp(a, 56)
     private val rim = Rim(a)
     private var readState = "none"
 
@@ -173,9 +181,13 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     var readOpen = false
         private set
 
-    fun readStart(onPlay: () -> Unit, onSpeed: (View) -> Unit, onClose: () -> Unit) {
+    fun readStart(onPlay: () -> Unit, onSpeed: (Float) -> Unit, onClose: () -> Unit) {
         readBtn.setOnClickListener { onPlay() }
-        readSpeed.setOnClickListener { onSpeed(readSpeed) }
+        readSlider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar, p: Int, user: Boolean) { if (user) onSpeed(Reader.SPEEDS[p]) }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar) {}
+        })
         readClose.setOnClickListener { onClose() }
         if (!reading) {
             reading = true
@@ -276,45 +288,48 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         tell()
         pill.setPadding(0, 0, 0, 0)
         pill.layoutParams = FrameLayout.LayoutParams(-1, h)
+        paint()
     }
 
-    /** [state]: running, paused, done, none; [pct] -1: not known; [speed]: as shown (1×). */
-    fun readShow(state: String, pct: Int, speed: String) {
+    /** [state]: running, paused, done, none; [pct] -1: not known; [speed]: one of Reader.SPEEDS. */
+    fun readShow(state: String, pct: Int, speed: Float) {
         ring.icon = Ico.of(a, when (state) { "running" -> R.drawable.ic_pause; "done" -> R.drawable.ic_check; else -> R.drawable.ic_play }, Ui.FG)
         ring.pct = pct
         rim.pct = pct
-        (readLine.background as Line).pct = pct
         readPct.text = if (pct < 0) "—" else "$pct%"
-        readSpeed.text = speed
+        readSpeed.text = label(speed)
+        Reader.SPEEDS.indexOf(speed).takeIf { it >= 0 }?.let { if (readSlider.progress != it) readSlider.progress = it }
         if (readState != state) { readState = state; if (!readOpen) readLayout(false) }
     }
+
+    private fun label(v: Float) = (if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString().trimEnd('0')) + "×"
 
     fun readLayout(open: Boolean) {
         if (!reading) return
         readOpen = open
         ring.ringed = false
         val running = readState == "running"
-        val small = Ui.dp(a, 92)
+        val small = Ui.dp(a, 80)
         if (open) {
-            readBtn.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 48), h).apply { leftMargin = Ui.dp(a, 4) }
-            readPct.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 40), h)
-            readPct.gravity = Gravity.CENTER_VERTICAL
+            readPct.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 48), ch).apply { leftMargin = Ui.dp(a, 8) }
+            readPct.textSize = 14f
         } else {
-            readBtn.layoutParams = LinearLayout.LayoutParams(small, h)
-            readPct.layoutParams = LinearLayout.LayoutParams(small, h)
-            readPct.gravity = Gravity.CENTER
+            readBtn.layoutParams = LinearLayout.LayoutParams(small, ch)
+            readPct.layoutParams = LinearLayout.LayoutParams(small, ch)
+            readPct.textSize = 15f
         }
-        readLine.layoutParams = LinearLayout.LayoutParams(0, h, 1f).apply { leftMargin = Ui.dp(a, 4); rightMargin = Ui.dp(a, 8) }
-        readSpeed.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 48), h)
-        readClose.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 48), h).apply { rightMargin = Ui.dp(a, 4) }
-        readBtn.visibility = if (open || !running) View.VISIBLE else View.GONE
+        readPct.gravity = Gravity.CENTER
+        readSlider.layoutParams = LinearLayout.LayoutParams(0, Ui.dp(a, 48), 1f).apply { leftMargin = Ui.dp(a, 4); rightMargin = Ui.dp(a, 4) }
+        readSpeed.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 44), ch)
+        readClose.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 48), Ui.dp(a, 48)).apply { rightMargin = Ui.dp(a, 4) }
+        readBtn.visibility = if (!open && !running) View.VISIBLE else View.GONE
         readPct.visibility = if (open || running) View.VISIBLE else View.GONE
-        readPct.textSize = if (open) 13f else 16f
-        readLine.visibility = if (open) View.VISIBLE else View.GONE
+        readSlider.visibility = if (open) View.VISIBLE else View.GONE
         readSpeed.visibility = if (open) View.VISIBLE else View.GONE
         readClose.visibility = if (open) View.VISIBLE else View.GONE
-        pill.foreground = if (open) null else rim
-        pill.layoutParams = FrameLayout.LayoutParams(if (open) -1 else small, h, if (end) Gravity.END else Gravity.START)
+        pill.background = Ui.round(a, Look.field(a), 28)
+        pill.foreground = rim
+        pill.layoutParams = FrameLayout.LayoutParams(if (open) -1 else small, ch, (if (end) Gravity.END else Gravity.START) or Gravity.BOTTOM)
         pill.setOnClickListener(if (open) null else View.OnClickListener { readLayout(true) })
     }
 
@@ -379,29 +394,6 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
             val s = ((if (ringed) 18 else 24) * k).toInt()
             icon?.setBounds((cx - s / 2).toInt(), (cy - s / 2).toInt(), (cx + s / 2).toInt(), (cy + s / 2).toInt())
             icon?.draw(cv)
-        }
-        override fun setAlpha(alpha: Int) {}
-        override fun setColorFilter(cf: ColorFilter?) {}
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity() = PixelFormat.TRANSLUCENT
-    }
-
-    /** The open bar's progress line. */
-    private class Line(c: android.content.Context) : Drawable() {
-        var pct = -1
-            set(v) { field = v; invalidateSelf() }
-        private val k = c.resources.displayMetrics.density
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun draw(cv: Canvas) {
-            val b = bounds
-            val hh = 4 * k
-            val top = b.exactCenterY() - hh / 2
-            paint.color = Ui.LINE
-            cv.drawRoundRect(RectF(b.left.toFloat(), top, b.right.toFloat(), top + hh), hh / 2, hh / 2, paint)
-            if (pct > 0) {
-                paint.color = Ui.ACCENT
-                cv.drawRoundRect(RectF(b.left.toFloat(), top, b.left + b.width() * pct / 100f, top + hh), hh / 2, hh / 2, paint)
-            }
         }
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(cf: ColorFilter?) {}

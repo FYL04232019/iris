@@ -23,10 +23,14 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      # The version: 0.2 from run 142 on, its last number counting this line's builds from 0.
+      - name: Version
+        run: echo "IRIS_VERSION=0.2.$(( ${{ github.run_number }} - 142 ))" >> "$GITHUB_ENV"
+
       # GeckoView reinstalls the built-in extension only when its version changes: one per build.
       - name: Extension version
         run: |
-          sed -i 's/"version": "[^"]*"/"version": "0.1.${{ github.run_number }}"/' app/src/main/assets/iristest/manifest.json
+          sed -i 's/"version": "[^"]*"/"version": "${{ env.IRIS_VERSION }}"/' app/src/main/assets/iristest/manifest.json
           grep '"version"' app/src/main/assets/iristest/manifest.json
 
       - name: Build
@@ -42,9 +46,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk iris-0.1.${{ github.run_number }}.apk
-          gh release create "v0.1.${{ github.run_number }}" iris-0.1.${{ github.run_number }}.apk \
-            --title "Iris 0.1.${{ github.run_number }}" \
+          cp app/build/outputs/apk/release/app-release.apk iris-${{ env.IRIS_VERSION }}.apk
+          gh release create "v${{ env.IRIS_VERSION }}" iris-${{ env.IRIS_VERSION }}.apk \
+            --title "Iris ${{ env.IRIS_VERSION }}" \
             --notes "下载 APK 安装（要允许安装未知来源应用）。提交：${{ github.sha }}"
 
       # Only the latest 5 builds are kept (each APK is ~100MB): older releases go, with their tags.
