@@ -191,6 +191,37 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
   addEventListener('pagehide', (e) => leaving('pagehide' + (e.persisted ? '，进了往返缓存' : '')));
   addEventListener('pageshow', (e) => { if (e.persisted) L('info', '页面从往返缓存里回来了'); });
   addEventListener('unhandledrejection', (e) => L('error', '未处理的错误：' + (e.reason && e.reason.message || e.reason)));
+  // 诊断: clicks and form posts on the page (what was clicked, not what it says), whether the page
+  // stopped them, and the page's own script errors.
+  const desc = (el) => {
+    if (!el || !el.tagName) return '?';
+    let d = el.tagName.toLowerCase();
+    try {
+      if (/^(button|input)$/i.test(el.tagName) && el.type) d += '[type=' + el.type + ']';
+      if (el.id) d += '#' + el.id;
+      if (typeof el.className === 'string' && el.className.trim()) d += '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.');
+      if (el.getAttribute('name')) d += '[name=' + el.getAttribute('name') + ']';
+      if (el.getAttribute('onclick')) d += '（带 onclick）';
+      if (el.disabled) d += '（禁用）';
+    } catch (e) { /* as far as it got */ }
+    return d;
+  };
+  const formOf = (f) => (f ? (f.getAttribute('method') || 'get').toUpperCase() + ' ' + (f.action || '') + (f.getAttribute('target') ? ' → ' + f.getAttribute('target') : '') + (f.getAttribute('onsubmit') ? '（带 onsubmit）' : '') : '');
+  addEventListener('click', (e) => {
+    const t = e.target;
+    let f = null;
+    try { f = t && t.closest ? t.closest('form') : null; } catch (err) { /* none */ }
+    const line = '点击 ' + desc(t) + (e.isTrusted ? '（手点）' : '（脚本发出）') + (f ? '，在表单里：' + formOf(f) : '');
+    setTimeout(() => L('info', line + (e.defaultPrevented ? '，网页拦下了它的默认动作' : '')), 0);
+  }, true);
+  addEventListener('submit', (e) => {
+    const f = e.target;
+    setTimeout(() => L('info', '提交表单 ' + formOf(f) + (e.defaultPrevented ? '，网页拦下了（改走后台请求，或不提交）' : '')), 0);
+  }, true);
+  addEventListener('error', (e) => {
+    if (!e || !e.message) return; // a picture or a file that did not load: not a script error
+    L('error', '网页脚本出错：' + e.message + (e.filename ? '（' + String(e.filename).split('?')[0].split('/').pop().slice(0, 80) + ':' + e.lineno + '）' : ''));
+  });
   // 诊断: is this page shown and focused, as the browser sees it, and do its timers come on time
   // (a page the browser takes for a background one gets its timers slowed).
   if (isTop || home) {
