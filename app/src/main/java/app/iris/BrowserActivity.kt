@@ -47,7 +47,7 @@ class BrowserActivity : Activity() {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             // Shown: the site (its host; ⚠ before it when the page is not https). Editing: the whole address.
             setOnFocusChangeListener { _, has ->
-                if (has) { showBar(true); setText(Tabs.current?.let { urls[it] } ?: ""); selectAll() } else showAddress()
+                if (has) { showBar(true); setText(Tabs.current?.let { Tabs.urls[it] } ?: ""); selectAll() } else showAddress()
             }
             setSingleLine()
             textSize = 14f
