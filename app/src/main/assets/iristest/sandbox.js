@@ -2,6 +2,12 @@
 // Inside a script's own page (a sandboxed frame: no extension powers): the engine, talking to the
 // background through the page above (home.js), runs the one script this page is for.
 (() => {
+  // Not in a script's page but a tab of its own: a script that went out to a site coming back to
+  // where it was (its address is this frame's). The tab goes back to the script page it left.
+  if (window.top === window) {
+    try { browser.runtime.sendMessage({ kind: 'home-of' }).then((h) => { if (h) location.replace(h); }, () => {}); } catch (e) { /* not an extension page */ }
+    return;
+  }
   const listeners = [];
   addEventListener('message', (e) => {
     if (e.source !== parent) return;

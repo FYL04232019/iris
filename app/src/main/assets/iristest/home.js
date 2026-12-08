@@ -25,6 +25,8 @@
   const bg = browser.runtime.connect({ name: 'iris' });
   // To the frame: what the background sends, except other scripts' value changes.
   bg.onMessage.addListener((m) => {
+    // The script went to another address: the whole tab goes (see bg.js).
+    if (m && m.kind === 'home-go') { location.href = m.url; return; }
     if (m && m.kind === 'value' && m.id !== id) return;
     frame.contentWindow.postMessage(m, '*');
   });

@@ -26,6 +26,13 @@ browser.runtime.onMessage.addListener(async (msg, sender) => {
       return { ok: false, error: String(e && e.message || e) };
     }
   }
+  if (msg.kind === 'home-of') {
+    // sandbox.html come up as a tab of its own (see there): the script page this tab left, if any.
+    if (!sender.tab || !String(sender.url || '').startsWith(browser.runtime.getURL('sandbox.html'))) return null;
+    const h = homeOf.get(sender.tab.id) || null;
+    D(h ? 'info' : 'warn', sender.tab.id, sender.url, h ? '脚本回自己的页面：回到 ' + h : '脚本回自己的页面，但这个标签不是从脚本页面出去的：留在空白页');
+    return h;
+  }
   return null;
 });
 
@@ -238,15 +245,36 @@ async function request(port, m) {
 const requests = new Map(); // rid → AbortController
 
 // A script on its own page (home.html, in the sandboxed frame) going to another address: in
-// Tampermonkey its page is a site's page and the whole tab goes there. Here only the frame would (and
-// the site, refusing to be framed, shows nothing): the address is opened in a new tab instead, and
-// the script's page stays.
+// Tampermonkey its page is a tab of its own and the whole tab goes there (the script ends with it,
+// and when it is done there it comes back: its page loads again and carries on). The same here: the
+// frame's request is dropped and the tab itself goes (home.js), its script page noted for the way
+// back. The script, coming back, goes to where it was, which here is the frame's address
+// (sandbox.html): that page, finding itself a tab, asks for the noted script page ('home-of').
+// A POST (or a page that cannot be reached) still goes to a new tab, the script's page staying.
+const homeOf = new Map(); // tab id → the script page (home.html#…) it went out from
 try {
   const home = browser.runtime.getURL('home.html');
   const own = browser.runtime.getURL('');
+  const homePort = (tabId) => {
+    for (const p of pages.keys()) {
+      const s = p.sender || {};
+      if (s.tab && s.tab.id === tabId && !s.frameId && String(s.url || '').startsWith(home)) return p;
+    }
+    return null;
+  };
   browser.webRequest.onBeforeRequest.addListener((d) => {
     if (d.parentFrameId !== 0 || !String(d.documentUrl || '').startsWith(home) || d.url.startsWith(own)) return {};
-    D('info', d.tabId, d.documentUrl, '主页里的脚本要跳到 ' + d.url + '（' + (d.method || 'GET') + '）：改成开新标签');
+    const method = d.method || 'GET';
+    const port = method === 'GET' ? homePort(d.tabId) : null;
+    if (port) {
+      try {
+        port.postMessage({ kind: 'home-go', url: d.url });
+        homeOf.set(d.tabId, port.sender.url);
+        D('info', d.tabId, d.documentUrl, '主页里的脚本要跳到 ' + d.url + '（GET）：整个标签跳过去，回来时回到这个主页');
+        return { cancel: true };
+      } catch (e) { /* its page is gone: a new tab, as below */ }
+    }
+    D('info', d.tabId, d.documentUrl, '主页里的脚本要跳到 ' + d.url + '（' + method + '）：改成开新标签');
     browser.tabs.create({ url: d.url, active: true }).then(
       (t) => D('info', d.tabId, d.documentUrl, '新标签开好了：E' + t.id),
       (e) => D('error', d.tabId, d.documentUrl, '开新标签失败：' + (e && e.message || e)));
@@ -278,6 +306,7 @@ try {
 
 browser.tabs.onRemoved.addListener((tabId) => {
   tabData.delete(tabId);
+  homeOf.delete(tabId);
   const o = opened.get(tabId);
   if (o) {
     opened.delete(tabId);
