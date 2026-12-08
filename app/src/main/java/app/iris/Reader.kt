@@ -47,7 +47,7 @@ class Reader(private val a: Activity, private val bar: BottomBar, private val se
     }
 
     private fun end() {
-        goOn = false; eating = false
+        goOn = false; held?.recycle(); held = null
         session = null
         keep(false)
         bar.readEnd()
@@ -67,8 +67,9 @@ class Reader(private val a: Activity, private val bar: BottomBar, private val se
 
     /** Reading waited while the bar was open: it goes on when the bar closes. */
     private var goOn = false
-    /** A touch that closed the bar: all of it (down to up) is ours, the page never sees it. */
-    private var eating = false
+    /** A touch begun outside the open bar, held back until it shows itself a tap or not. */
+    private var held: MotionEvent? = null
+    private val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop
 
     /** The small capsule tapped while reading: the bar opens (the settings), reading waits meanwhile. */
     private fun open() {
@@ -79,20 +80,33 @@ class Reader(private val a: Activity, private val bar: BottomBar, private val se
     }
 
     /**
-     * A touch outside the open bar (a tap or a swipe) closes it back to the small capsule, and reading
-     * goes on if it waited for the bar. The touch is taken whole: true while it is ours.
+     * A tap outside the open bar closes it back to the small capsule, and reading goes on if it waited
+     * for the bar; the page never sees that tap. Anything else (a swipe) is the page's, as ever.
+     * [EAT]: the touch is ours; a MotionEvent: the held-back start, to hand to the page first; null:
+     * the page's.
      */
-    fun touch(e: MotionEvent): Boolean {
-        if (eating) {
-            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) eating = false
-            return true
+    fun touch(e: MotionEvent): Any? {
+        val h = held
+        if (h != null) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    if (Math.hypot((e.rawX - h.rawX).toDouble(), (e.rawY - h.rawY).toDouble()) <= slop) return EAT
+                    held = null
+                    return h
+                }
+                MotionEvent.ACTION_UP -> {
+                    held = null; h.recycle()
+                    bar.readLayout(false)
+                    if (goOn) { goOn = false; session?.let { send(it, JSONObject().put("read", "resume").put("speed", speed().toDouble())) } }
+                    return EAT
+                }
+                MotionEvent.ACTION_CANCEL -> { held = null; h.recycle(); return EAT }
+                else -> { held = null; return h }
+            }
         }
-        if (session == null || !bar.readOpen || e.actionMasked != MotionEvent.ACTION_DOWN) return false
-        if (bar.contains(e)) return false
-        bar.readLayout(false)
-        if (goOn) { goOn = false; session?.let { send(it, JSONObject().put("read", "resume").put("speed", speed().toDouble())) } }
-        eating = true
-        return true
+        if (session == null || !bar.readOpen || e.actionMasked != MotionEvent.ACTION_DOWN || bar.contains(e)) return null
+        held = MotionEvent.obtain(e)
+        return EAT
     }
 
     private fun paint() = bar.readShow(state, pct, speed())
@@ -110,6 +124,8 @@ class Reader(private val a: Activity, private val bar: BottomBar, private val se
     }
 
     companion object {
+        /** [touch]: the touch is ours. */
+        val EAT = Any()
         val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
     }
 }

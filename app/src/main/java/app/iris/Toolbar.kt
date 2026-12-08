@@ -156,8 +156,8 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     // from the top's middle, clockwise.
     // Small (80 wide), the playing face: reading, the percentage (a tap opens it, and reading waits);
     // stopped, ▶ (a tap reads on).
-    // Open (the toolbar's width), the settings face: percentage · speed slider · speed · ✕ (a touch
-    // elsewhere, a tap or a swipe, closes it, and reading goes on).
+    // Open (the toolbar's width), the settings face: percentage · speed slider · speed · ✕ (a tap
+    // elsewhere closes it, and reading goes on).
     private val ring = Ring(a)
     private val readBtn = View(a).apply { background = Ui.ripple(a); foreground = ring }
     private val readSlider = android.widget.SeekBar(a).apply {
