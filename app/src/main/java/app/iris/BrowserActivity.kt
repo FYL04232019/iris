@@ -298,11 +298,14 @@ class BrowserActivity : Activity() {
      */
     private fun applyMode(s: GeckoSession) {
         val app = Tabs.isApp(s)
+        // A script's own screen (home.html) runs under the status bar, as it always has: it is told
+        // the bar's height (GM_info.iris.top) and keeps its content below it, in its own colour.
+        val under = app && isScriptPage(s)
         head.visibility = if (app) android.view.View.GONE else android.view.View.VISIBLE
-        strip.visibility = if (app) android.view.View.VISIBLE else android.view.View.GONE
+        strip.visibility = if (app && !under) android.view.View.VISIBLE else android.view.View.GONE
         strip.layoutParams = strip.layoutParams.apply { height = statusTop() }
         showBar(!app)
-        if (app) paintTop(tints[s] ?: android.graphics.Color.WHITE) else paintTop(Ui.BG)
+        if (app && !under) paintTop(tints[s] ?: android.graphics.Color.WHITE) else paintTop(Ui.BG)
         tellPage(s)
     }
 
