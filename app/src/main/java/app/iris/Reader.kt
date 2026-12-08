@@ -67,8 +67,15 @@ class Reader(private val a: Activity, private val bar: BottomBar, private val se
 
     /** Reading waited while the bar was open: it goes on when the bar closes. */
     private var goOn = false
-    /** A touch that closed the bar: all of it (down to up) is ours, the page never sees it. */
+    /** A touch begun outside the open bar: all of it (down to up) is ours, the page never sees it. */
     private var eating = false
+    /** Where and when it began, and whether a second finger came: a tap or not, told at its end. */
+    private var downX = 0f
+    private var downY = 0f
+    private var downAt = 0L
+    private var many = false
+    private val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop
+    private val longPress = android.view.ViewConfiguration.getLongPressTimeout()
 
     /** The small capsule tapped while reading: the bar opens (the settings), reading waits meanwhile. */
     private fun open() {
@@ -79,19 +86,31 @@ class Reader(private val a: Activity, private val bar: BottomBar, private val se
     }
 
     /**
-     * A touch outside the open bar (a tap or a swipe) closes it back to the small capsule, and reading
-     * goes on if it waited for the bar. The touch is taken whole: true while it is ours.
+     * Touches outside the open bar are all ours (the page and the toolbar's gestures get none of
+     * them): a tap (lifted within the touch slop, before a long press, one finger) closes it back to
+     * the small capsule, and reading goes on if it waited for the bar; anything else does nothing.
+     * True while the touch is ours.
      */
     fun touch(e: MotionEvent): Boolean {
         if (eating) {
-            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) eating = false
+            when (e.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> many = true
+                MotionEvent.ACTION_CANCEL -> eating = false
+                MotionEvent.ACTION_UP -> {
+                    eating = false
+                    val still = Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()) <= slop
+                    if (!many && still && e.eventTime - downAt < longPress && bar.readOpen) {
+                        bar.readLayout(false)
+                        if (goOn) { goOn = false; session?.let { send(it, JSONObject().put("read", "resume").put("speed", speed().toDouble())) } }
+                    }
+                }
+            }
             return true
         }
         if (session == null || !bar.readOpen || e.actionMasked != MotionEvent.ACTION_DOWN) return false
         if (bar.contains(e)) return false
-        bar.readLayout(false)
-        if (goOn) { goOn = false; session?.let { send(it, JSONObject().put("read", "resume").put("speed", speed().toDouble())) } }
-        eating = true
+        eating = true; many = false
+        downX = e.rawX; downY = e.rawY; downAt = e.eventTime
         return true
     }
 
