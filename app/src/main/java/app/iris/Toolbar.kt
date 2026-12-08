@@ -72,6 +72,12 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     private val backBtn: View
     private val forwardBtn: View
     private val h = Ui.dp(a, 64)
+
+    /**
+     * The gestures' distances, set when the toolbar was 44 high, kept in the same proportion to its
+     * height (old dp × height / 44).
+     */
+    fun byBar(oldDp: Int): Int = Math.round(h * oldDp / 44f)
     private val gap = Ui.dp(a, 16)
 
     /** The toolbar's own buttons (put aside while reading). */
@@ -408,7 +414,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         if (!shown) return false
         val r = android.graphics.Rect()
         if (!pill.getGlobalVisibleRect(r)) return false
-        r.top -= Ui.dp(a, 64)
+        r.top -= byBar(64)
         return r.contains(e.rawX.toInt(), e.rawY.toInt())
     }
 
@@ -497,7 +503,7 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
                 if (bar.reading && bar.contains(e)) { mode = Mode.NONE; return false }
                 onBar = !bar.reading && bar.near(e)
                 val bottom = stripBottom()
-                val inStrip = !bar.shown && e.rawY <= bottom && e.rawY >= bottom - Ui.dp(a, 32)
+                val inStrip = !bar.shown && e.rawY <= bottom && e.rawY >= bottom - bar.byBar(32)
                 val w = a.window.decorView.width
                 upAllowed = inStrip && e.rawX >= w / 3f && e.rawX <= w * 2f / 3f
                 mode = if (inStrip || onBar) Mode.MAYBE else Mode.NONE
@@ -545,7 +551,7 @@ class BottomEdge(private val a: Activity, private val bar: BottomBar, private va
                         val open = when {
                             vy < -still -> true
                             vy > still -> false
-                            else -> bar.pulled() >= Ui.dp(a, 24)
+                            else -> bar.pulled() >= bar.byBar(24)
                         }
                         if (open) bar.show() else bar.hide()
                         return true
