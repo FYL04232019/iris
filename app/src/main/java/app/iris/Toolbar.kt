@@ -152,7 +152,8 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         private set
 
     // ---- 阅读: while a page reads itself, the capsule is its control ----
-    // Small: ▶/‖ in a ring of progress, and the percentage (a tap on that opens it).
+    // Small (as it was, 92 × h): reading, the percentage (a tap opens it); stopped, ▶ (a tap reads on);
+    // the progress runs round its outline, from the top's middle, clockwise.
     // Open: ▶/‖ · progress line · percentage · speed · ✕ (a touch elsewhere closes it again).
     private val ring = Ring(a)
     private val readBtn = View(a).apply { background = Ui.ripple(a); foreground = ring }
@@ -161,6 +162,8 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     private val readSpeed = Ui.text(a, "", 14f, Ui.ACCENT, bold = true).apply { gravity = Gravity.CENTER; background = Ui.ripple(a) }
     private val readClose = View(a).apply { background = Ui.ripple(a); foreground = Centered(Ico.of(a, R.drawable.ic_close, Ui.FG), Ui.dp(a, 24)) }
     private val reads = listOf(readBtn, readLine, readPct, readSpeed, readClose)
+    private val rim = Rim(a)
+    private var readState = "none"
 
     /** Reading (the capsule is the reader's). */
     var reading = false
@@ -259,8 +262,9 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
 
     fun readEnd() {
         if (!reading) return
-        reading = false; readOpen = false
+        reading = false; readOpen = false; readState = "none"
         reads.forEach { pill.removeView(it) }
+        pill.foreground = null
         tools.forEach { it.visibility = View.VISIBLE }
         pill.setOnClickListener(null)
         pill.setOnLongClickListener(null); pill.setOnTouchListener(null)
@@ -278,26 +282,78 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     fun readShow(state: String, pct: Int, speed: String) {
         ring.icon = Ico.of(a, when (state) { "running" -> R.drawable.ic_pause; "done" -> R.drawable.ic_check; else -> R.drawable.ic_play }, Ui.FG)
         ring.pct = pct
+        rim.pct = pct
         (readLine.background as Line).pct = pct
         readPct.text = if (pct < 0) "—" else "$pct%"
         readSpeed.text = speed
+        if (readState != state) { readState = state; if (!readOpen) readLayout(false) }
     }
 
     fun readLayout(open: Boolean) {
         if (!reading) return
         readOpen = open
-        ring.ringed = !open
-        val btn = if (open) Ui.dp(a, 48) else Ui.dp(a, 40)
-        readBtn.layoutParams = LinearLayout.LayoutParams(btn, h).apply { leftMargin = if (open) Ui.dp(a, 4) else Ui.dp(a, 2) }
+        ring.ringed = false
+        val running = readState == "running"
+        val small = Ui.dp(a, 92)
+        if (open) {
+            readBtn.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 48), h).apply { leftMargin = Ui.dp(a, 4) }
+            readPct.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 40), h)
+            readPct.gravity = Gravity.CENTER_VERTICAL
+        } else {
+            readBtn.layoutParams = LinearLayout.LayoutParams(small, h)
+            readPct.layoutParams = LinearLayout.LayoutParams(small, h)
+            readPct.gravity = Gravity.CENTER
+        }
         readLine.layoutParams = LinearLayout.LayoutParams(0, h, 1f).apply { leftMargin = Ui.dp(a, 4); rightMargin = Ui.dp(a, 8) }
-        readPct.layoutParams = LinearLayout.LayoutParams(if (open) Ui.dp(a, 40) else -2, h).apply { rightMargin = if (open) 0 else Ui.dp(a, 14) }
         readSpeed.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 48), h)
         readClose.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 48), h).apply { rightMargin = Ui.dp(a, 4) }
+        readBtn.visibility = if (open || !running) View.VISIBLE else View.GONE
+        readPct.visibility = if (open || running) View.VISIBLE else View.GONE
+        readPct.textSize = if (open) 13f else 16f
         readLine.visibility = if (open) View.VISIBLE else View.GONE
         readSpeed.visibility = if (open) View.VISIBLE else View.GONE
         readClose.visibility = if (open) View.VISIBLE else View.GONE
-        pill.layoutParams = FrameLayout.LayoutParams(if (open) -1 else -2, h, if (end) Gravity.END else Gravity.START)
+        pill.foreground = if (open) null else rim
+        pill.layoutParams = FrameLayout.LayoutParams(if (open) -1 else small, h, if (end) Gravity.END else Gravity.START)
         pill.setOnClickListener(if (open) null else View.OnClickListener { readLayout(true) })
+    }
+
+    /** The small capsule's outline: a light track, and over it the progress in the accent colour. */
+    private class Rim(c: android.content.Context) : Drawable() {
+        var pct = -1
+            set(v) { field = v; invalidateSelf() }
+        private val k = c.resources.displayMetrics.density
+        private val w = 2.5f * k
+        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = w; color = Ui.LINE }
+        private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = w; color = Ui.ACCENT; strokeCap = Paint.Cap.ROUND }
+        private val path = Path()
+        private val part = Path()
+        private val measure = android.graphics.PathMeasure()
+        override fun onBoundsChange(b: android.graphics.Rect) {
+            // From the top's middle, clockwise, round the stadium (inset by half the stroke).
+            val l = b.left + w / 2; val t = b.top + w / 2; val r = b.right - w / 2; val bt = b.bottom - w / 2
+            val rad = (bt - t) / 2; val cx = (l + r) / 2
+            path.reset()
+            path.moveTo(cx, t)
+            path.lineTo(r - rad, t)
+            path.arcTo(RectF(r - 2 * rad, t, r, bt), -90f, 180f)
+            path.lineTo(l + rad, bt)
+            path.arcTo(RectF(l, t, l + 2 * rad, bt), 90f, 180f)
+            path.close()
+            measure.setPath(path, true)
+        }
+        override fun draw(cv: Canvas) {
+            cv.drawPath(path, track)
+            if (pct > 0) {
+                part.reset()
+                measure.getSegment(0f, measure.length * pct.coerceAtMost(100) / 100f, part, true)
+                cv.drawPath(part, arc)
+            }
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
     /** The ring round ▶/‖ (small capsule): progress, in the accent colour, over a light track. */
