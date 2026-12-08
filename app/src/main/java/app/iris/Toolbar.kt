@@ -154,8 +154,10 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     // ---- 阅读: while a page reads itself, the capsule is its control ----
     // A control (56 high, as the home page's +), small or open; the progress runs round its outline,
     // from the top's middle, clockwise.
-    // Small (80 wide): reading, the percentage (a tap opens it); stopped, ▶ (a tap reads on).
-    // Open (the toolbar's width): percentage · speed slider · speed · ✕ (a touch elsewhere closes it).
+    // Small (80 wide), the playing face: reading, the percentage (a tap opens it, and reading waits);
+    // stopped, ▶ (a tap reads on).
+    // Open (the toolbar's width), the settings face: percentage · speed slider · speed · ✕ (a touch
+    // elsewhere, a tap or a swipe, closes it, and reading goes on).
     private val ring = Ring(a)
     private val readBtn = View(a).apply { background = Ui.ripple(a); foreground = ring }
     private val readSlider = android.widget.SeekBar(a).apply {
@@ -172,6 +174,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     private val ch = Ui.dp(a, 56)
     private val rim = Rim(a)
     private var readState = "none"
+    private var onOpen: () -> Unit = {}
 
     /** Reading (the capsule is the reader's). */
     var reading = false
@@ -181,8 +184,9 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     var readOpen = false
         private set
 
-    fun readStart(onPlay: () -> Unit, onSpeed: (Float) -> Unit, onClose: () -> Unit) {
+    fun readStart(onPlay: () -> Unit, onOpen: () -> Unit, onSpeed: (Float) -> Unit, onClose: () -> Unit) {
         readBtn.setOnClickListener { onPlay() }
+        this.onOpen = onOpen
         readSlider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: android.widget.SeekBar, p: Int, user: Boolean) { if (user) onSpeed(Reader.SPEEDS[p]) }
             override fun onStartTrackingTouch(sb: android.widget.SeekBar) {}
@@ -330,7 +334,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         pill.background = Ui.round(a, Look.field(a), 28)
         pill.foreground = rim
         pill.layoutParams = FrameLayout.LayoutParams(if (open) -1 else small, ch, (if (end) Gravity.END else Gravity.START) or Gravity.BOTTOM)
-        pill.setOnClickListener(if (open) null else View.OnClickListener { readLayout(true) })
+        pill.setOnClickListener(if (open) null else View.OnClickListener { onOpen() })
     }
 
     /** The small capsule's outline: a light track, and over it the progress in the accent colour. */

@@ -28,7 +28,7 @@ class Reader(private val a: Activity, private val bar: BottomBar, private val se
         if (session != null && session !== t) stop()
         session = t
         state = "running"; pct = -1
-        bar.readStart({ play() }, { setSpeed(it) }, { stop() })
+        bar.readStart({ play() }, { open() }, { setSpeed(it) }, { stop() })
         paint()
         send(t, JSONObject().put("read", "start").put("speed", speed().toDouble()))
         keep(true)
@@ -47,6 +47,7 @@ class Reader(private val a: Activity, private val bar: BottomBar, private val se
     }
 
     private fun end() {
+        goOn = false; eating = false
         session = null
         keep(false)
         bar.readEnd()
@@ -64,11 +65,34 @@ class Reader(private val a: Activity, private val bar: BottomBar, private val se
     /** The tab's page is gone (closed, or another page loaded). */
     fun gone(t: GeckoSession) { if (t === session) end() }
 
-    /** A touch outside the open reading bar closes it back to the small capsule. */
-    fun touch(e: MotionEvent) {
-        if (session == null || !bar.readOpen || e.actionMasked != MotionEvent.ACTION_DOWN) return
-        if (bar.contains(e)) return
+    /** Reading waited while the bar was open: it goes on when the bar closes. */
+    private var goOn = false
+    /** A touch that closed the bar: all of it (down to up) is ours, the page never sees it. */
+    private var eating = false
+
+    /** The small capsule tapped while reading: the bar opens (the settings), reading waits meanwhile. */
+    private fun open() {
+        val t = session ?: return
+        goOn = state == "running"
+        if (goOn) send(t, JSONObject().put("read", "pause").put("speed", speed().toDouble()))
+        bar.readLayout(true)
+    }
+
+    /**
+     * A touch outside the open bar (a tap or a swipe) closes it back to the small capsule, and reading
+     * goes on if it waited for the bar. The touch is taken whole: true while it is ours.
+     */
+    fun touch(e: MotionEvent): Boolean {
+        if (eating) {
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) eating = false
+            return true
+        }
+        if (session == null || !bar.readOpen || e.actionMasked != MotionEvent.ACTION_DOWN) return false
+        if (bar.contains(e)) return false
         bar.readLayout(false)
+        if (goOn) { goOn = false; session?.let { send(it, JSONObject().put("read", "resume").put("speed", speed().toDouble())) } }
+        eating = true
+        return true
     }
 
     private fun paint() = bar.readShow(state, pct, speed())

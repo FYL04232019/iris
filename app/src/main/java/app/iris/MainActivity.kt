@@ -492,7 +492,7 @@ class MainActivity : Activity() {
             "默认" to View(c).apply { setBackgroundColor(Ui.BG) },
             "壁纸" to FrameLayout(c).apply {
                 setBackgroundColor(0xFFE1E5EC.toInt())
-                addView(Ico.view(c, R.drawable.ic_wallpaper, Ui.FG, 22), FrameLayout.LayoutParams(-1, -1))
+                addView(Ico.view(c, R.drawable.ic_wallpaper, Ui.FG, 24), FrameLayout.LayoutParams(-1, -1))
             },
             "图片" to imagePreview(),
             "纯色" to colorPreview,
@@ -570,7 +570,7 @@ class MainActivity : Activity() {
             runCatching { android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }) }.getOrNull()
         }
         return if (bmp != null) ImageView(c).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.CENTER_CROP }
-        else FrameLayout(c).apply { setBackgroundColor(0xFFE1E5EC.toInt()); addView(Ico.view(c, R.drawable.ic_image, Ui.FG, 22), FrameLayout.LayoutParams(-1, -1)) }
+        else FrameLayout(c).apply { setBackgroundColor(0xFFE1E5EC.toInt()); addView(Ico.view(c, R.drawable.ic_image, Ui.FG, 24), FrameLayout.LayoutParams(-1, -1)) }
     }
 
     /**

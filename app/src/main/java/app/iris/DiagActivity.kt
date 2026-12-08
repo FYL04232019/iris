@@ -84,7 +84,7 @@ class DiagActivity : Activity() {
 
         // Back · 诊断 · count · 导出 · 清空
         val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Ui.dp(c, 4), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4)) }
-        fun icon(res: Int, go: () -> Unit) = Ico.view(c, res, Ui.FG, 22).apply { background = Ui.ripple(c); setOnClickListener { go() } }
+        fun icon(res: Int, go: () -> Unit) = Ico.view(c, res, Ui.FG, 24).apply { background = Ui.ripple(c); setOnClickListener { go() } }
             .also { bar.addView(it, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44))) }
         icon(R.drawable.ic_back) { finish() }
         bar.addView(Ui.text(c, "诊断", 18f, Ui.FG, bold = true), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(c, 4) })

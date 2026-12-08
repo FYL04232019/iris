@@ -114,7 +114,7 @@ object Translate {
             row.addView(v, LinearLayout.LayoutParams(0, -2, 1f))
             val note = Ui.text(a, "", 11f, Ui.MUTED)
             row.addView(note, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = Ui.dp(a, 6) })
-            row.addView(Ico.view(a, R.drawable.ic_expand, Ui.MUTED, 22), LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28)))
+            row.addView(Ico.view(a, R.drawable.ic_expand, Ui.MUTED, 24), LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28)))
             sh.box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 44)))
             return v to note
         }

@@ -191,7 +191,7 @@ class BrowserActivity : Activity() {
 
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
         tapAway.watch(e)
-        reader.touch(e)
+        if (reader.touch(e)) return true
         val mine = edge.handle(e) { m ->
             val cancel = android.view.MotionEvent.obtain(m).apply { action = android.view.MotionEvent.ACTION_CANCEL }
             super.dispatchTouchEvent(cancel)
@@ -475,7 +475,7 @@ class BrowserActivity : Activity() {
 
     private fun paintGo() {
         val on = Tabs.current?.let { loading[it] } == true
-        go.foreground = Centered(Ico.of(this, if (on) R.drawable.ic_close else R.drawable.ic_refresh, Ui.FG), Ui.dp(this, 22))
+        go.foreground = Centered(Ico.of(this, if (on) R.drawable.ic_close else R.drawable.ic_refresh, Ui.FG), Ui.dp(this, 24))
     }
 
     /** The address box, not being edited: the site's host (⚠ before it on a page that is not https); other addresses whole. */
