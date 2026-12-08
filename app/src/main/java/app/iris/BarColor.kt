@@ -122,7 +122,7 @@ object BarColor {
             BODY -> sketch(a, 0xFFF5EEDC.toInt(), 0, 0xFFF5EEDC.toInt())
             SHOT -> FrameLayout(a).apply {
                 setBackgroundColor(0xFFFDF1E6.toInt())
-                addView(Ico.view(a, R.drawable.ic_colorize, 0xFFC2410C.toInt(), 22), FrameLayout.LayoutParams(-1, -1))
+                addView(Ico.view(a, R.drawable.ic_colorize, 0xFFC2410C.toInt(), 24), FrameLayout.LayoutParams(-1, -1))
             }
             else -> View(a).apply { setBackgroundColor(fixed(a)) }
         }
