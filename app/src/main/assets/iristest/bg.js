@@ -104,12 +104,36 @@ function listenToIris() {
 }
 listenToIris();
 
-async function values(id) {
-  if (!cache.has(id)) {
+// A script's values: read from storage once, then kept here (one object for everyone).
+const loading = new Map();
+function values(id) {
+  if (cache.has(id)) return Promise.resolve(cache.get(id));
+  if (!loading.has(id)) {
     const k = 'v:' + id;
-    cache.set(id, (await browser.storage.local.get(k))[k] || {});
+    loading.set(id, browser.storage.local.get(k).then((r) => {
+      if (!cache.has(id)) cache.set(id, r[k] || {});
+      loading.delete(id);
+      return cache.get(id);
+    }));
   }
-  return cache.get(id);
+  return loading.get(id);
+}
+// Written to storage behind the pages' backs: one write at a time, each of a script's values as
+// they are by then (many writes in a row make one). Nothing waits for it: pages are told at once.
+const dirty = new Set();
+let writing = false;
+function persist(id) {
+  dirty.add(id);
+  if (!writing) writeValues();
+}
+async function writeValues() {
+  writing = true;
+  while (dirty.size) {
+    const id = dirty.values().next().value;
+    dirty.delete(id);
+    try { await browser.storage.local.set({ ['v:' + id]: cache.get(id) }); } catch (e) { D('error', -1, '', '存值写入存储失败：' + nameOf(id) + '：' + (e && e.message || e)); }
+  }
+  writing = false;
 }
 
 // --- Where a script runs: @match patterns, @include / @exclude globs (or /regex/).
@@ -285,10 +309,12 @@ browser.runtime.onConnect.addListener((port) => {
       case 'set': {
         if (!pages.get(port).has(m.id)) { D('warn', tabId, purl, '丢弃了一次存值：' + nameOf(m.id) + ' 的「' + m.key + '」（这页没登记这个脚本）'); break; }
         D('info', tabId, purl, '存值：' + nameOf(m.id) + ' 的「' + m.key + '」' + (m.remove ? '删除' : '，' + (JSON.stringify(m.value) || '').length + ' 字节') + (m.at ? '，页面发出后 ' + (Date.now() - m.at) + ' ms 收到' : ''));
-        const v = await values(m.id);
+        // In the order the page sent them, and the other pages told at once, in that order: a page
+        // never gets a value older than one it already has (as in Tampermonkey).
+        const v = cache.has(m.id) ? cache.get(m.id) : await values(m.id);
         const old = v[m.key];
         if (m.remove) delete v[m.key]; else v[m.key] = m.value;
-        await browser.storage.local.set({ ['v:' + m.id]: v });
+        persist(m.id);
         for (const [p, ids] of pages) {
           if (p === port || !ids.has(m.id)) continue;
           try { p.postMessage({ kind: 'value', id: m.id, key: m.key, old, value: m.remove ? undefined : m.value }); } catch (e) { /* gone */ }
