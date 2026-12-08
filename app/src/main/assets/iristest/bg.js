@@ -293,11 +293,36 @@ try {
   browser.webRequest.onBeforeRequest.addListener((d) => {
     if (watched(d)) netStart.set(d.requestId, Date.now());
   }, { urls: ['<all_urls>'], types: NET_TYPES });
+  // For a page or a frame: what it asked as (the browser it said it was, the languages) and what came
+  // back (how much, what kind, from which server, how many cookies it set). No cookie, no body.
+  const asked = new Map(); // request id → its line
+  const got = new Map();
+  const H = (hs, n) => { const h = (hs || []).find((x) => x.name.toLowerCase() === n); return h ? String(h.value || '') : ''; };
+  const PAGES = ['main_frame', 'sub_frame'];
+  browser.webRequest.onSendHeaders.addListener((d) => {
+    if (!netStart.has(d.requestId)) return;
+    const hs = d.requestHeaders;
+    asked.set(d.requestId, '发出：UA ' + H(hs, 'user-agent') + '；语言 ' + (H(hs, 'accept-language') || '无') + '；带 cookie ' + (H(hs, 'cookie') ? H(hs, 'cookie').split(';').length + ' 个' : '无') +
+      '；其它头 ' + hs.map((x) => x.name).filter((n) => !/^(user-agent|accept-language|cookie)$/i.test(n)).join(','));
+  }, { urls: ['<all_urls>'], types: PAGES }, ['requestHeaders']);
+  browser.webRequest.onHeadersReceived.addListener((d) => {
+    if (!netStart.has(d.requestId)) return;
+    const hs = d.responseHeaders;
+    const sc = hs.filter((x) => x.name.toLowerCase() === 'set-cookie').length;
+    got.set(d.requestId, '回来：' + (H(hs, 'content-type') || '没说类型') + (H(hs, 'content-length') ? '，长 ' + H(hs, 'content-length') : '') +
+      (H(hs, 'content-encoding') ? '，' + H(hs, 'content-encoding') : '') + (H(hs, 'server') ? '，server ' + H(hs, 'server').slice(0, 40) : '') +
+      (H(hs, 'location') ? '，转到 ' + H(hs, 'location').slice(0, 200) : '') + (H(hs, 'refresh') ? '，refresh ' + H(hs, 'refresh').slice(0, 120) : '') +
+      (sc ? '，设了 ' + sc + ' 个 cookie' : ''));
+  }, { urls: ['<all_urls>'], types: PAGES }, ['responseHeaders']);
   const end = (d, how, lv) => {
     const t0 = netStart.get(d.requestId);
     netStart.delete(d.requestId);
+    const a = asked.get(d.requestId); asked.delete(d.requestId);
+    const g = got.get(d.requestId); got.delete(d.requestId);
     if (t0 == null) return;
-    D(lv, d.tabId, d.documentUrl || d.originUrl || '', d.method + ' ' + d.url + '（' + d.type + (d.frameId ? '，子框架' : '') + '）→ ' + how + '，' + (Date.now() - t0) + ' ms', '网络');
+    const size = typeof d.responseSize === 'number' && d.responseSize > 0 ? '，收到 ' + d.responseSize + ' 字节' : '';
+    D(lv, d.tabId, d.documentUrl || d.originUrl || '', d.method + ' ' + d.url + '（' + d.type + (d.frameId ? '，子框架' : '') + '）→ ' + how + '，' + (Date.now() - t0) + ' ms' + size +
+      (g ? '｜' + g : '') + (a ? '｜' + a : ''), '网络');
   };
   browser.webRequest.onCompleted.addListener((d) => end(d, String(d.statusCode), d.statusCode >= 400 ? 'warn' : 'info'), { urls: ['<all_urls>'], types: NET_TYPES });
   browser.webRequest.onBeforeRedirect.addListener((d) => end(d, d.statusCode + ' 转到 ' + d.redirectUrl, 'info'), { urls: ['<all_urls>'], types: NET_TYPES });
