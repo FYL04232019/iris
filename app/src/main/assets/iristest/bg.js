@@ -303,6 +303,26 @@ try {
   browser.webRequest.onBeforeRedirect.addListener((d) => end(d, d.statusCode + ' 转到 ' + d.redirectUrl, 'info'), { urls: ['<all_urls>'], types: NET_TYPES });
   browser.webRequest.onErrorOccurred.addListener((d) => end(d, '没完成：' + d.error, 'error'), { urls: ['<all_urls>'], types: NET_TYPES });
 } catch (e) { D('error', -1, '', '看不了网络请求：' + (e && e.message || e)); }
+// 诊断, the rest of what a page loads (its scripts, styles, images, fonts, media): only those that
+// failed or took 3 seconds or more, so a page stuck on one of them shows which.
+try {
+  const SUB_TYPES = ['script', 'stylesheet', 'image', 'font', 'media', 'websocket', 'object'];
+  const subStart = new Map();
+  const watched = (d) => d.tabId >= 0 && !(iris && !diagOn);
+  browser.webRequest.onBeforeRequest.addListener((d) => {
+    if (watched(d)) subStart.set(d.requestId, Date.now());
+  }, { urls: ['<all_urls>'], types: SUB_TYPES });
+  const end = (d, how, bad) => {
+    const t0 = subStart.get(d.requestId);
+    subStart.delete(d.requestId);
+    if (t0 == null) return;
+    const ms = Date.now() - t0;
+    if (!bad && ms < 3000) return;
+    D(bad ? 'warn' : 'info', d.tabId, d.documentUrl || d.originUrl || '', d.method + ' ' + d.url + '（' + d.type + (d.frameId ? '，子框架' : '') + '）→ ' + how + '，' + ms + ' ms', '网络');
+  };
+  browser.webRequest.onCompleted.addListener((d) => end(d, String(d.statusCode), d.statusCode >= 400), { urls: ['<all_urls>'], types: SUB_TYPES });
+  browser.webRequest.onErrorOccurred.addListener((d) => end(d, '没完成：' + d.error, true), { urls: ['<all_urls>'], types: SUB_TYPES });
+} catch (e) { D('error', -1, '', '看不了页面资源：' + (e && e.message || e)); }
 
 browser.tabs.onRemoved.addListener((tabId) => {
   tabData.delete(tabId);
