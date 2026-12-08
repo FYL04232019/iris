@@ -222,6 +222,36 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
     if (!e || !e.message) return; // a picture or a file that did not load: not a script error
     L('error', '网页脚本出错：' + e.message + (e.filename ? '（' + String(e.filename).split('?')[0].split('/').pop().slice(0, 80) + ':' + e.lineno + '）' : ''));
   });
+  // 诊断: a page the browser blocked something on (its own security rules), and, for a page that
+  // shows nothing, what it is made of: counts, its scripts' addresses, whether it hides itself.
+  // No text of the page: only how many letters it shows.
+  addEventListener('securitypolicyviolation', (e) => L('warn', '网页的安全规则挡下了：' + e.violatedDirective + ' ' + String(e.blockedURI || '').slice(0, 200)));
+  if (isTop && !home) {
+    const shape = (when) => {
+      try {
+        const b = document.body;
+        const all = document.getElementsByTagName('*').length;
+        const text = b ? (b.innerText || '').replace(/\s+/g, '').length : 0;
+        const scripts = [...document.scripts];
+        const ext = scripts.filter((x) => x.src).map((x) => String(x.src).split('?')[0].slice(0, 120));
+        const inl = scripts.filter((x) => !x.src);
+        const inlBytes = inl.reduce((n, x) => n + (x.textContent || '').length, 0);
+        const cs = b ? getComputedStyle(b) : null;
+        const hidden = cs ? [cs.display === 'none' && 'display:none', cs.visibility === 'hidden' && 'visibility:hidden', Number(cs.opacity) === 0 && 'opacity:0'].filter(Boolean) : [];
+        const cls = (el) => (el && typeof el.className === 'string' && el.className.trim() ? el.className.trim().split(/\s+/).slice(0, 4).join('.') : '');
+        const refresh = document.querySelector('meta[http-equiv="refresh" i]');
+        const frames = document.querySelectorAll('iframe').length;
+        L(text ? 'info' : 'warn', '页面结构（' + when + '）：' + document.readyState + '，元素 ' + all + ' 个，body 下 ' + (b ? b.children.length : 0) + ' 个，看得见的字 ' + text + ' 个' +
+          (hidden.length ? '，body 藏着（' + hidden.join('、') + '）' : '') +
+          (cls(document.documentElement) ? '，html 类 ' + cls(document.documentElement) : '') + (cls(b) ? '，body 类 ' + cls(b) : '') +
+          '，框架 ' + frames + ' 个' + (document.querySelector('noscript') ? '，有 noscript' : '') +
+          (refresh ? '，meta 刷新 ' + String(refresh.content || '').slice(0, 120) : '') +
+          '；内嵌脚本 ' + inl.length + ' 段共 ' + inlBytes + ' 字；外部脚本 ' + ext.length + ' 个' + (ext.length ? '：' + ext.slice(0, 12).join('，') : ''));
+      } catch (e) { L('warn', '页面结构看不了：' + (e && e.message || e)); }
+    };
+    const later = () => { setTimeout(() => shape('加载完 3 秒'), 3000); setTimeout(() => shape('加载完 10 秒'), 10000); };
+    if (document.readyState === 'complete') later(); else addEventListener('load', later, { once: true });
+  }
   // 诊断: is this page shown and focused, as the browser sees it, and do its timers come on time
   // (a page the browser takes for a background one gets its timers slowed).
   if (isTop || home) {
