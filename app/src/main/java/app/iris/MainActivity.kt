@@ -166,6 +166,7 @@ class MainActivity : Activity() {
         super.onResume()
         Update.daily(this)
         Addons.daily(this)
+        ScriptUpdates.daily(this) { render() }
         render()
         paintTabs()
         toolbar.sync()
@@ -1062,7 +1063,12 @@ class MainActivity : Activity() {
             face.background = null
             face.addView(ImageView(c).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.CENTER_CROP }, FrameLayout.LayoutParams(-1, -1))
         }
-        box.addView(face, LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)))
+        // A new version found (ScriptUpdates): a small dot at the icon's top right, as 关于's (M3's small badge).
+        val iconBox = FrameLayout(c).apply { clipChildren = false; addView(face, FrameLayout.LayoutParams(-1, -1)) }
+        if (ScriptUpdates.newer(c, sc) != null) iconBox.addView(View(c).apply { background = Ui.round(c, Ui.DANGER, 3) },
+            FrameLayout.LayoutParams(Ui.dp(c, 6), Ui.dp(c, 6), Gravity.TOP or Gravity.END).apply { topMargin = -Ui.dp(c, 1); rightMargin = -Ui.dp(c, 1) })
+        box.clipChildren = false
+        box.addView(iconBox, LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)))
         box.addView(Ui.text(c, sc.meta.name, 12f, textMain()).apply {
             gravity = Gravity.CENTER
             maxLines = 1
