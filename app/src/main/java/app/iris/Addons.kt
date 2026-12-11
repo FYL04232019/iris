@@ -55,7 +55,22 @@ object Addons {
             override fun onOpenPopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext, "open")
         })
         Tabs.attach(e, scripted = false)
+        Tabs.list.forEach { tab(it, e) }
     }
+
+    /**
+     * Each tab's own button handling, as Firefox sets it: a panel asked for from a tab comes to the
+     * tab's, not the add-on's (GeckoView does not fall back), and without it is dropped.
+     */
+    private val inTab = object : WebExtension.ActionDelegate {
+        override fun onTogglePopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext, "标签，toggle")
+        override fun onOpenPopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext, "标签，open")
+    }
+
+    private fun tab(s: GeckoSession, e: WebExtension) { runCatching { s.webExtensionController.setActionDelegate(e, inTab) } }
+
+    /** A new tab: every add-on's button handling in it. */
+    fun tab(s: GeckoSession) = list.values.forEach { tab(s, it) }
 
     /** A page's menu: the add-ons with a button, on (and their buttons). */
     fun buttons(): List<Pair<WebExtension, WebExtension.Action>> =

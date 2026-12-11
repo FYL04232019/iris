@@ -43,6 +43,7 @@ object Tabs {
         session.open(IrisApp.instance.runtime)
         Diag.iris(session, "新标签（＋，首页）")
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
+        Addons.tab(session)
         place(session)
         atHome = false
         onChange?.invoke()
@@ -76,6 +77,7 @@ object Tabs {
         session.open(IrisApp.instance.runtime)
         Diag.iris(session, "新标签（Iris 打开）" + if (asApp) "，原生模式" else "", url.orEmpty())
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
+        Addons.tab(session)
         place(session)
         if (url != null) { Desktop.prepare(session, url); session.loadUri(url) }
         onChange?.invoke()
@@ -92,6 +94,7 @@ object Tabs {
         app[session] = asApp
         Diag.iris(session, "新标签（网页自己打开：链接或 window.open）")
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
+        Addons.tab(session)
         place(session)
         showWhenOpen(session)
         return session
@@ -148,6 +151,7 @@ object Tabs {
                 Diag.iris(session, "新标签（扩展打开：GM_openInTab）", createDetails.url.orEmpty())
                 if (scripted) this@Tabs.scripted.add(session)
                 watchClose(session, ext)
+                Addons.tab(session)
                 place(session)
                 // Shown once GeckoView has opened it: GeckoView.setSession would open it first.
                 showWhenOpen(session)
