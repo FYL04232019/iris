@@ -32,7 +32,9 @@ class IrisApp : Application() {
     val top: android.app.Activity? get() = front?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
 
     val runtime: GeckoRuntime by lazy {
-        GeckoRuntime.create(this).also { r -> runCatching { r.settings.setRemoteDebuggingEnabled(Diag.remote(this)) } }
+        // extensionsWebAPIEnabled: addons.mozilla.org's 添加到 Firefox works (the store's own install API, as in Firefox).
+        GeckoRuntime.create(this, org.mozilla.geckoview.GeckoRuntimeSettings.Builder().extensionsWebAPIEnabled(true).build())
+            .also { r -> runCatching { r.settings.setRemoteDebuggingEnabled(Diag.remote(this)) } }
     }
 
     /** The built-in test extension, once it is installed (null until then). */
