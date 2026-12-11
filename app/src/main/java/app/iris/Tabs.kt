@@ -97,6 +97,9 @@ object Tabs {
         return session
     }
 
+    /** Tabs a script opened (its task's): kept going while off screen, as long as Iris is in front. */
+    val scripted = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
+
     /** Brings a tab to the screen (its place in the order stays). */
     fun select(session: GeckoSession) {
         val i = list.indexOf(session)
@@ -124,6 +127,7 @@ object Tabs {
         if (list.isEmpty()) index = -1
         thumbs.remove(session)
         homes.remove(session)
+        scripted.remove(session)
         session.close()
         onChange?.invoke()
     }
@@ -142,6 +146,7 @@ object Tabs {
                 // (an opened one it refuses, and tabs.create fails with "not supported").
                 val session = GeckoSession()
                 Diag.iris(session, "新标签（扩展打开：GM_openInTab）", createDetails.url.orEmpty())
+                scripted.add(session)
                 watchClose(session, ext)
                 place(session)
                 // Shown once GeckoView has opened it: GeckoView.setSession would open it first.

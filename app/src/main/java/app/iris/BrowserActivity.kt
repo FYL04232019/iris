@@ -172,6 +172,7 @@ class BrowserActivity : Activity() {
         paintGo()
         view.releaseSession()
         view.setSession(s)
+        keepGoing()
         // (GeckoView hands the page's form fields to Android's autofill itself.)
     }
 
@@ -231,9 +232,48 @@ class BrowserActivity : Activity() {
 
     private var resumed = false
 
+    /**
+     * A tab a script opened (its task's) runs as one on screen though it is not (a hidden page's timers
+     * are held back, a task's waits with them), while Iris is in front; once it is closed, gone.
+     */
+    private fun keepGoing() {
+        if (!resumed) return
+        Tabs.scripted.forEach { if (it !== shown && it.isOpen) it.setActive(true) }
+    }
+
+    /** A tab whose page's process crashed or was taken by the system: when it last happened. */
+    private val crashedAt = java.util.WeakHashMap<GeckoSession, Long>()
+
+    /**
+     * Its page again: the tab opened anew on its address (a script on it carries on from what it
+     * saved, as after a reload). A second time within 10 seconds, it is not tried again: a page says
+     * so, with the address to try by hand.
+     */
+    private fun recover(session: GeckoSession, what: String) = runOnUiThread {
+        if (Tabs.list.indexOf(session) < 0) return@runOnUiThread
+        val url = urls[session].orEmpty()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val again = crashedAt[session]?.let { now - it < 10_000 } == true
+        crashedAt[session] = now
+        if (!session.isOpen) session.open(IrisApp.instance.runtime)
+        if (again || !url.startsWith("http")) {
+            Diag.iris(session, "网页进程又" + what + "，不再自动重开", url, "error")
+            val esc = android.text.TextUtils.htmlEncode(url)
+            session.loadUri("data:text/html;charset=utf-8," + android.net.Uri.encode(
+                "<meta name=viewport content='width=device-width'><body style='font:16px sans-serif;padding:24px'><p>这个页面反复" + what + "。</p>" +
+                (if (url.startsWith("http")) "<p><a href='" + esc + "'>重新加载</a></p>" else "") + "</body>"))
+        } else {
+            Diag.iris(session, "网页进程" + what + "，已重新打开", url)
+            session.loadUri(url)
+        }
+        if (session === shown) { view.releaseSession(); view.setSession(session) }
+        keepGoing()
+    }
+
     override fun onResume() {
         super.onResume()
         resumed = true
+        keepGoing()
         goingHome = false
         toolbar.sync()
         Tabs.current?.let { if (!Tabs.isHome(it)) Tabs.atHome = false }
@@ -242,6 +282,8 @@ class BrowserActivity : Activity() {
     override fun onPause() {
         super.onPause()
         resumed = false
+        // Iris behind: its tabs, a script's too, are as any app's hidden pages.
+        Tabs.scripted.forEach { if (it !== shown && it.isOpen) it.setActive(false) }
         snap()
         slide.clear()
     }
@@ -591,8 +633,8 @@ class BrowserActivity : Activity() {
                 if (uses) runOnUiThread { shotUnderBar(session, port) }
             }
             override fun onCloseRequest(session: GeckoSession) { Diag.iris(session, "网页要关掉自己（window.close）"); runOnUiThread { Tabs.close(session) } }
-            override fun onCrash(session: GeckoSession) { Diag.iris(session, "网页进程崩溃了", urls[session].orEmpty(), "error") }
-            override fun onKill(session: GeckoSession) { Diag.iris(session, "网页进程被系统杀掉了", urls[session].orEmpty(), "error") }
+            override fun onCrash(session: GeckoSession) { Diag.iris(session, "网页进程崩溃了", urls[session].orEmpty(), "error"); recover(session, "崩溃") }
+            override fun onKill(session: GeckoSession) { Diag.iris(session, "网页进程被系统杀掉了", urls[session].orEmpty(), "error"); recover(session, "被系统回收") }
             // What the page hands over as a file: to the phone's 下载 folder.
             override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
                 runOnUiThread { Downloads.save(this@BrowserActivity, response) }

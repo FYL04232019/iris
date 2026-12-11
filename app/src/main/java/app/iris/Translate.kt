@@ -115,7 +115,7 @@ object Translate {
             val note = Ui.text(a, "", 11f, Ui.MUTED)
             row.addView(note, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = Ui.dp(a, 6) })
             row.addView(Ico.view(a, R.drawable.ic_expand, Ui.MUTED, 24), LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28)))
-            sh.box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 44)))
+            sh.box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
             return v to note
         }
         val url = Tabs.urls[s]
@@ -135,8 +135,8 @@ object Translate {
         val go = Ui.text(a, "翻译", 15f, Ui.ACCENT, bold = true).apply { setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 4), 0); gravity = Gravity.CENTER }
         val cancel = Ui.text(a, "取消", 15f, Ui.MUTED).apply { setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0); gravity = Gravity.CENTER }
         val buttons = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        buttons.addView(cancel, LinearLayout.LayoutParams(-2, Ui.dp(a, 44)))
-        buttons.addView(go, LinearLayout.LayoutParams(-2, Ui.dp(a, 44)))
+        buttons.addView(cancel, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)))
+        buttons.addView(go, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)))
         sh.box.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 8) })
 
         fun paint() {
@@ -196,7 +196,7 @@ object Translate {
             }
             row.addView(Ui.text(a, name(l), 15f, if (on) Ui.ACCENT else Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
             if (on) row.addView(Ico.view(a, R.drawable.ic_check, Ui.ACCENT, 20), LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
-            col.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 44)))
+            col.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
         }
         val scroll = object : android.widget.ScrollView(a) {
             override fun onMeasure(w: Int, h: Int) {

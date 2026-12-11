@@ -85,7 +85,7 @@ class DiagActivity : Activity() {
         // Back · 诊断 · count · 导出 · 清空
         val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Ui.dp(c, 4), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4)) }
         fun icon(res: Int, go: () -> Unit) = Ico.view(c, res, Ui.FG, 24).apply { background = Ui.ripple(c); setOnClickListener { go() } }
-            .also { bar.addView(it, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44))) }
+            .also { bar.addView(it, LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48))) }
         icon(R.drawable.ic_back) { finish() }
         bar.addView(Ui.text(c, "诊断", 18f, Ui.FG, bold = true), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(c, 4) })
         count = Ui.text(c, "", 12f, Ui.MUTED)
@@ -111,9 +111,9 @@ class DiagActivity : Activity() {
                 setOnClickListener { sw.set(!sw.on); flip(sw.on) }
             }
             row.addView(Ui.text(c, label, 14f, Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(sw, LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 26)))
+            row.addView(sw, LinearLayout.LayoutParams(Ui.dp(c, 52), Ui.dp(c, 32)))
             sw.setOnClickListener { sw.set(!sw.on); flip(sw.on) }
-            switches.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)))
+            switches.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
         }
         switch("记录", Diag.on(c)) { Diag.setRec(c, it) }
         switch("远程调试（电脑 Firefox 的 about:debugging，USB 连接）", Diag.remote(c)) { Diag.setRemote(c, it) }
@@ -149,7 +149,7 @@ class DiagActivity : Activity() {
                 override fun afterTextChanged(s: android.text.Editable?) { words = s?.toString().orEmpty(); refill() }
             })
         }
-        head.addView(find, LinearLayout.LayoutParams(-1, Ui.dp(c, 40)).apply { leftMargin = Ui.dp(c, 12); rightMargin = Ui.dp(c, 12); topMargin = Ui.dp(c, 8); bottomMargin = Ui.dp(c, 8) })
+        head.addView(find, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 12); rightMargin = Ui.dp(c, 12); topMargin = Ui.dp(c, 8); bottomMargin = Ui.dp(c, 8) })
 
         list = ListView(c).apply {
             adapter = this@DiagActivity.adapter

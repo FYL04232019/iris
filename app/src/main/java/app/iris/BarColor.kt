@@ -278,7 +278,7 @@ object BarColor {
                     edit = { edit(a, part, r) { saved -> val now = rules(a, part); now[i] = saved; setRules(a, part, now); paint() } },
                     delete = { val now = rules(a, part); now.removeAt(i); setRules(a, part, now); paint() })
                 row.tag = i.toString()
-                list.add(row, handle, Ui.dp(a, 48))
+                list.add(row, handle, Ui.dp(a, 56))
             }
             body.addView(list, LinearLayout.LayoutParams(-1, -2))
             val add = LinearLayout(a).apply {

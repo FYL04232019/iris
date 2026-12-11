@@ -109,7 +109,7 @@ object History {
                 }
                 rows.addView(row(a, e, time.format(java.util.Date(e.at)), { s.close(); open(e.url) }) {
                     list.remove(e); save(a)
-                }, LinearLayout.LayoutParams(-1, Ui.dp(a, 52)))
+                }, LinearLayout.LayoutParams(-1, Ui.dp(a, 72)))
             }
         }
         search.addTextChangedListener(object : TextWatcher {

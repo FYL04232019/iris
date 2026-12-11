@@ -518,7 +518,7 @@ class MainActivity : Activity() {
             imeOptions = EditorInfo.IME_ACTION_DONE
             visibility = View.GONE
         }
-        swatchBox.addView(hex, LinearLayout.LayoutParams(-1, Ui.dp(c, 44)).apply { bottomMargin = Ui.dp(c, 4) })
+        swatchBox.addView(hex, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)).apply { bottomMargin = Ui.dp(c, 4) })
         fun paintDots() {
             dots.removeAllViews()
             val now = Look.color(c)

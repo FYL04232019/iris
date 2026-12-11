@@ -209,7 +209,7 @@ class Sheet(val a: Activity, title: String?) {
             background = Ui.ripple(a)
             setOnClickListener { close(); onClick() }
         }
-        box.addView(t, LinearLayout.LayoutParams(-1, Ui.dp(a, 44)))
+        box.addView(t, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
         return t
     }
 
@@ -286,7 +286,7 @@ class Sheet(val a: Activity, title: String?) {
         box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 12) })
     }
 
-    /** A row with a switch on its right (Material 3's, one size down); the whole row toggles it. */
+    /** A row with a switch on its right (Material 3's, 52 × 32); the whole row toggles it. */
     fun toggle(label: String, on: Boolean, flip: (Boolean) -> Unit): Toggle {
         val sw = Toggle(a, on)
         val row = LinearLayout(a).apply {
@@ -297,8 +297,8 @@ class Sheet(val a: Activity, title: String?) {
             setOnClickListener { sw.set(!sw.on); flip(sw.on) }
         }
         row.addView(Ui.text(a, label, 15f, Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(sw, LinearLayout.LayoutParams(Ui.dp(a, 44), Ui.dp(a, 26)))
-        box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 48)))
+        row.addView(sw, LinearLayout.LayoutParams(Ui.dp(a, 52), Ui.dp(a, 32)))
+        box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
         return sw
     }
 
@@ -369,7 +369,7 @@ class Sheet(val a: Activity, title: String?) {
             background = Ui.round(a, Ui.CARD, 10)
             setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0)
         }
-        box.addView(e, LinearLayout.LayoutParams(-1, Ui.dp(a, 44)).apply { topMargin = Ui.dp(a, 4); bottomMargin = Ui.dp(a, 4) })
+        box.addView(e, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)).apply { topMargin = Ui.dp(a, 4); bottomMargin = Ui.dp(a, 4) })
         return e
     }
 
@@ -412,7 +412,7 @@ class Sheet(val a: Activity, title: String?) {
             setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0)
             background = Ui.ripple(a)
             setOnClickListener { close(); left.second() }
-        }, LinearLayout.LayoutParams(-2, Ui.dp(a, 36)))
+        }, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)))
         row.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
         b.forEachIndexed { i, (label, act) ->
             val main = i == b.size - 1
@@ -421,7 +421,7 @@ class Sheet(val a: Activity, title: String?) {
                 setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0)
                 background = if (main) Ui.round(a, Ui.ACCENT, 18) else Ui.ripple(a)
                 setOnClickListener { if (act()) close() }
-            }, LinearLayout.LayoutParams(-2, Ui.dp(a, 36)).apply { leftMargin = Ui.dp(a, 8) })
+            }, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)).apply { leftMargin = Ui.dp(a, 8) })
         }
         box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 12) })
     }

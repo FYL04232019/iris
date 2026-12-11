@@ -114,7 +114,7 @@ class TabGrid(private val a: Activity, private val pick: (GeckoSession) -> Unit,
                 override fun afterTextChanged(s: Editable?) { fill() }
             })
         }
-        head.addView(search, LinearLayout.LayoutParams(-1, Ui.dp(a, 44)))
+        head.addView(search, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
         head.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 8))
         scroll.addView(grid)
         scroll.clipToPadding = false

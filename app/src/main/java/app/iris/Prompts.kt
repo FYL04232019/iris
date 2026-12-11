@@ -80,7 +80,7 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
                         s.close()
                     }
                 }
-                list.addView(t, android.widget.LinearLayout.LayoutParams(-1, Ui.dp(a, 44)))
+                list.addView(t, android.widget.LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
             }
         }
         add(prompt.choices, 0)
