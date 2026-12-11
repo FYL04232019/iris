@@ -472,7 +472,7 @@ class BrowserActivity : Activity() {
             val items = mutableListOf<Sheet.Tile>()
             // 插件 with a toolbar button first: tapped, its panel (or what it does on a tap).
             Addons.buttons().forEach { (e, act) ->
-                items += Sheet.Tile(act.title ?: e.metaData.name ?: e.id, ic(R.drawable.ic_puzzle), load = { iv -> Addons.actionIcon(act, Ui.dp(c, 24)) { iv.setImageBitmap(it) } }) { Diag.add("Iris", "info", "", "", "点插件按钮：" + (e.metaData.name ?: e.id)); act.click() }
+                items += Sheet.Tile(act.title ?: e.metaData.name ?: e.id, ic(R.drawable.ic_puzzle), load = { iv -> Addons.actionIcon(act, Ui.dp(c, 24)) { iv.setImageBitmap(it) } }) { Diag.add("Iris", "info", "", "", "点插件按钮：" + (e.metaData.name ?: e.id)); GeckoLog.around("点插件按钮之后"); act.click() }
             }
             // 翻译 / 原文 (translated now: in the accent colour, a tap brings the page back).
             items += if (Translate.isOn(t)) Sheet.Tile("原文", ic(R.drawable.ic_translate), on = true) { Translate.sheet(c, t) }
