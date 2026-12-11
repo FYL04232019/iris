@@ -1,22 +1,11 @@
 package app.iris
 
 /**
- * The engine's own errors, for 诊断: what Gecko wrote to Iris's system log around a moment (an
- * add-on button tapped), only its own code and add-ons' (never a page's console output).
+ * The engine's own errors, for 诊断: what Gecko wrote to Iris's system log lately (诊断's button), only its own code and add-ons' (never a page's console output).
  */
 object GeckoLog {
     private val stamp = java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US)
     private val schemes = listOf("resource://", "chrome://", "moz-extension://")
-
-    /** From now: the engine writes to the system log; [after] ms later, what it wrote goes to 诊断 under [what]. */
-    fun around(what: String, after: Long = 2000) {
-        if (!Diag.on()) return
-        runCatching { IrisApp.instance.runtime.settings.setConsoleOutputEnabled(true) }
-        val since = stamp.format(java.util.Date())
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            Thread { read(what, since) }.start()
-        }, after)
-    }
 
     /** The last [seconds] of it, into 诊断 now (诊断's button); [done] on the main thread after. */
     fun recent(seconds: Int = 60, done: () -> Unit) {
