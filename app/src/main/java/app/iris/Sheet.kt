@@ -115,7 +115,12 @@ class Sheet(val a: Activity, title: String?) {
         layer.background = dim
         layer.isFocusable = true
         layer.isFocusableInTouchMode = true
-        layer.setOnClickListener { close() }  // a tap outside the sheet
+        // A tap outside the sheet: on the finger's lift, not as a click (a page inside, an add-on's
+        // panel, takes the focus; the layer's first click would only take it back).
+        layer.setOnTouchListener { _, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) close()
+            true
+        }
         layer.addView(box, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         layer.setOnApplyWindowInsetsListener { _, insets ->
             val ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
