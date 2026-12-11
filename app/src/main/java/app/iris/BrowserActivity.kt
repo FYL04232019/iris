@@ -164,7 +164,10 @@ class BrowserActivity : Activity() {
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
         // 阅读 is the tab's that was on screen: another tab ends it.
         reader.session?.let { if (it !== s) reader.stop() }
+        // The engine's current tab (add-ons' "active tab": a button's panel, autofill), as Firefox tells it.
+        shown?.let { if (it.isOpen) it.setFocused(false) }
         shown = s
+        s.setFocused(true)
         val app = Tabs.isApp(s)
         applyMode(s)
         // Each tab keeps its own address; switching shows it (switching never reloads the page).
@@ -266,7 +269,7 @@ class BrowserActivity : Activity() {
             Diag.iris(session, "网页进程" + what + "，已重新打开", url)
             session.loadUri(url)
         }
-        if (session === shown) { view.releaseSession(); view.setSession(session) }
+        if (session === shown) { view.releaseSession(); view.setSession(session); session.setFocused(true) }
         keepGoing()
     }
 
