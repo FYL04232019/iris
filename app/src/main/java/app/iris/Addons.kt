@@ -55,22 +55,7 @@ object Addons {
             override fun onOpenPopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext, "open")
         })
         Tabs.attach(e, scripted = false)
-        Tabs.list.forEach { tab(it, e) }
     }
-
-    /**
-     * Each tab's own button handling, as Firefox sets it: a panel asked for from a tab comes to the
-     * tab's, not the add-on's (GeckoView does not fall back), and without it is dropped.
-     */
-    private val inTab = object : WebExtension.ActionDelegate {
-        override fun onTogglePopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext, "标签，toggle")
-        override fun onOpenPopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext, "标签，open")
-    }
-
-    private fun tab(s: GeckoSession, e: WebExtension) { runCatching { s.webExtensionController.setActionDelegate(e, inTab) } }
-
-    /** A new tab: every add-on's button handling in it. */
-    fun tab(s: GeckoSession) = list.values.forEach { tab(s, it) }
 
     /** A page's menu: the add-ons with a button, on (and their buttons). */
     fun buttons(): List<Pair<WebExtension, WebExtension.Action>> =
@@ -209,6 +194,25 @@ object Addons {
             }.onFailure { Diag.add("Iris", "warn", "", "", "插件面板没显示：$it"); runCatching { s.close() } }
         }
         return GeckoResult.fromValue(s)
+    }
+
+    /**
+     * Once a day (the first time Iris is opened that day), as Firefox does: each add-on updated if
+     * there is a newer version; one that wants more than it was granted asks first (its sheet).
+     */
+    fun daily(c: android.content.Context) {
+        val p = c.getSharedPreferences("addons", android.content.Context.MODE_PRIVATE)
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        if (p.getString("day", "") == today) return
+        p.edit().putString("day", today).apply()
+        refresh {
+            list.values.toList().forEach { e ->
+                val name = e.metaData.name ?: e.id
+                ctl().update(e).accept({ n ->
+                    if (n != null) { Diag.add("Iris", "info", "", "", "插件自动更新：$name → " + n.metaData.version); refresh() }
+                }, { err -> Diag.add("Iris", "warn", "", "", "插件自动更新失败：$name：$err") })
+            }
+        }
     }
 
     // ---- 插件 ----

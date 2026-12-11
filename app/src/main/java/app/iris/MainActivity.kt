@@ -157,6 +157,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Update.daily(this)
+        Addons.daily(this)
         render()
         paintTabs()
         toolbar.sync()
