@@ -51,8 +51,8 @@ object Addons {
             override fun onBrowserAction(ext: WebExtension, session: GeckoSession?, action: WebExtension.Action) {
                 if (session == null) actions[ext.id] = action
             }
-            override fun onTogglePopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext)
-            override fun onOpenPopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext)
+            override fun onTogglePopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext, "toggle")
+            override fun onOpenPopup(ext: WebExtension, action: WebExtension.Action): GeckoResult<GeckoSession>? = popup(ext, "open")
         })
         Tabs.attach(e, scripted = false)
     }
@@ -164,17 +164,34 @@ object Addons {
     }
 
     /** Its panel: its own page, in a sheet over what is on screen; the sheet gone, the page goes. */
-    private fun popup(e: WebExtension): GeckoResult<GeckoSession>? {
-        val a = IrisApp.instance.top ?: return null
+    private fun popup(e: WebExtension, how: String): GeckoResult<GeckoSession>? {
+        val name = e.metaData.name ?: e.id
+        Diag.add("Iris", "info", "", "", "插件面板请求（$how）：$name")
+        val a = IrisApp.instance.top
+        if (a == null) { Diag.add("Iris", "warn", "", "", "插件面板没显示：没有前台页面"); return null }
+        // Opened before it is handed over, as Firefox does: GeckoView loads the panel's page into it.
         val s = GeckoSession()
+        runCatching { s.open(IrisApp.instance.runtime) }.onFailure { Diag.add("Iris", "warn", "", "", "插件面板会话打不开：$it"); return null }
+        s.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onPageStart(session: GeckoSession, url: String) { Diag.add("Iris", "info", "", url, "插件面板开始加载") }
+            override fun onPageStop(session: GeckoSession, success: Boolean) {
+                Diag.add("Iris", if (success) "info" else "warn", "", "", if (success) "插件面板加载完成" else "插件面板加载失败")
+            }
+        }
+        s.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onCrash(session: GeckoSession) { Diag.add("Iris", "warn", "", "", "插件面板崩溃") }
+            override fun onKill(session: GeckoSession) { Diag.add("Iris", "warn", "", "", "插件面板被系统结束") }
+        }
         a.runOnUiThread {
-            val sh = Sheet(a, e.metaData.name ?: "")
-            val v = GeckoView(a)
-            sh.box.addView(v, LinearLayout.LayoutParams(-1, (a.resources.displayMetrics.heightPixels * 0.55f).toInt()))
-            fun put() { if (s.isOpen) v.setSession(s) else v.postDelayed({ put() }, 50) }
-            put()
-            sh.onClose { runCatching { v.releaseSession() }; runCatching { s.close() } }
-            sh.show()
+            runCatching {
+                val sh = Sheet(a, name)
+                val v = GeckoView(a)
+                sh.box.addView(v, LinearLayout.LayoutParams(-1, (a.resources.displayMetrics.heightPixels * 0.55f).toInt()))
+                v.setSession(s)
+                sh.onClose { runCatching { v.releaseSession() }; runCatching { s.close() } }
+                sh.show()
+                Diag.add("Iris", "info", "", "", "插件面板已显示")
+            }.onFailure { Diag.add("Iris", "warn", "", "", "插件面板没显示：$it"); runCatching { s.close() } }
         }
         return GeckoResult.fromValue(s)
     }
