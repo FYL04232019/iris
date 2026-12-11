@@ -139,14 +139,14 @@ object Tabs {
     }
 
     /** What the extension may do with tabs: open one (tabs.create), close one (tabs.remove). */
-    fun attach(ext: WebExtension) {
+    fun attach(ext: WebExtension, scripted: Boolean = true) {
         ext.setTabDelegate(object : WebExtension.TabDelegate {
             override fun onNewTab(source: WebExtension, createDetails: WebExtension.CreateTabDetails): GeckoResult<GeckoSession>? {
                 // Unopened: GeckoView opens the session and loads the extension's address itself
                 // (an opened one it refuses, and tabs.create fails with "not supported").
                 val session = GeckoSession()
                 Diag.iris(session, "新标签（扩展打开：GM_openInTab）", createDetails.url.orEmpty())
-                scripted.add(session)
+                if (scripted) this@Tabs.scripted.add(session)
                 watchClose(session, ext)
                 place(session)
                 // Shown once GeckoView has opened it: GeckoView.setSession would open it first.

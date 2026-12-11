@@ -852,6 +852,7 @@ class MainActivity : Activity() {
                 Sheet.Tile("历史", ic(R.drawable.ic_history)) { History.sheet(c) { u -> go(u, Nav.find(u)?.app == true) } },
                 // 隐私遮挡 (before a screenshot): filled while it is on.
                 Sheet.Tile("隐私", ic(R.drawable.ic_privacy), on = Look.veil(c) != Look.VEIL_OFF, onIcon = ic(R.drawable.ic_privacy_on)) { privacySheet() },
+                Sheet.Tile("插件", ic(R.drawable.ic_puzzle)) { Addons.manage(c) { u -> go(u) } },
                 Sheet.Tile("导入", ic(R.drawable.ic_import)) { importNav() },
                 Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
             ) + (if (Lab.on(c)) listOf(Sheet.Tile("诊断", ic(R.drawable.ic_bug)) { startActivity(Intent(c, DiagActivity::class.java)) }) else emptyList())

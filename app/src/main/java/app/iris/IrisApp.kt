@@ -16,7 +16,20 @@ class IrisApp : Application() {
         Thread { runCatching { Uploads.clean(this) }; runCatching { Update.clean(this) } }.start()
         instance = this
         Diag.load(this)
+        // The activity in front (an add-on's question or panel is shown over it).
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityResumed(a: android.app.Activity) { front = java.lang.ref.WeakReference(a) }
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityStarted(a: android.app.Activity) {}
+            override fun onActivityStopped(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) { if (front?.get() === a) front = null }
+        })
     }
+
+    private var front: java.lang.ref.WeakReference<android.app.Activity>? = null
+    val top: android.app.Activity? get() = front?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
 
     val runtime: GeckoRuntime by lazy {
         GeckoRuntime.create(this).also { r -> runCatching { r.settings.setRemoteDebuggingEnabled(Diag.remote(this)) } }
@@ -40,6 +53,7 @@ class IrisApp : Application() {
                 Diag.add("Iris", "info", "", "", "扩展已装好（" + ext.metaData.version + "）")
                 Tabs.attach(ext)
                 talk(ext)
+                Addons.init()
                 waiting.toList().forEach { it(ext) }
                 waiting.clear()
             }, { e -> Log.e("Iris", "test extension not installed", e); Diag.add("Iris", "error", "", "", "扩展没装上：" + e?.message) })

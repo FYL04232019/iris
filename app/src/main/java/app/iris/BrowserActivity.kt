@@ -470,6 +470,10 @@ class BrowserActivity : Activity() {
             }
             if (scripts.isNotEmpty()) { tiles(scripts); divider() }
             val items = mutableListOf<Sheet.Tile>()
+            // 插件 with a toolbar button first: tapped, its panel (or what it does on a tap).
+            Addons.buttons().forEach { (e, act) ->
+                items += Sheet.Tile(act.title ?: e.metaData.name ?: e.id, ic(R.drawable.ic_puzzle), load = { iv -> Addons.actionIcon(act, Ui.dp(c, 24)) { iv.setImageBitmap(it) } }) { act.click() }
+            }
             // 翻译 / 原文 (translated now: in the accent colour, a tap brings the page back).
             items += if (Translate.isOn(t)) Sheet.Tile("原文", ic(R.drawable.ic_translate), on = true) { Translate.sheet(c, t) }
             else Sheet.Tile("翻译", ic(R.drawable.ic_translate)) { Translate.sheet(c, t) }
@@ -637,6 +641,9 @@ class BrowserActivity : Activity() {
             override fun onKill(session: GeckoSession) { Diag.iris(session, "网页进程被系统杀掉了", urls[session].orEmpty(), "error"); recover(session, "被系统回收") }
             // What the page hands over as a file: to the phone's 下载 folder.
             override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
+                // An add-on from the store (its .xpi): installed (asked first), not saved.
+                val mime = response.headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value?.substringBefore(';')?.trim()?.lowercase()
+                if (Addons.isXpi(response.uri, mime)) { runCatching { response.body?.close() }; runOnUiThread { Addons.install(this@BrowserActivity, response.uri) }; return }
                 runOnUiThread { Downloads.save(this@BrowserActivity, response) }
             }
         }
