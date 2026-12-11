@@ -69,6 +69,14 @@ object History {
         save(c)
     }
 
+    /** The latest pages whose title or address has [q] in it (case aside), each address once, at most [n]. */
+    fun find(c: Context, q: String, n: Int): List<Entry> {
+        load(c)
+        val k = q.lowercase()
+        return list.asSequence().filter { it.url.lowercase().contains(k) || it.title.lowercase().contains(k) }
+            .distinctBy { it.url }.take(n).toList()
+    }
+
     fun title(c: Context, url: String, title: String) {
         if (!keeps(url) || title.isBlank()) return
         load(c)

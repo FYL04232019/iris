@@ -67,6 +67,11 @@ class MainActivity : Activity() {
                 if (q.isNotEmpty()) { go(toUrl(q)); setText("") }
                 true
             }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { suggest(s?.toString().orEmpty()) }
+            })
         }
         // The search box, and ⋯ beside it for what is seldom used (export, import, the engine checks).
         val top = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
@@ -92,6 +97,9 @@ class MainActivity : Activity() {
         top.addView(tabsBtn, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 8) })
         top.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 8) })
         col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
+        // What is typed, among the sites (收藏) and then the pages visited: under the box, as Edge's address bar.
+        hints = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; background = Ui.round(c, Ui.CARD, 16); visibility = View.GONE }
+        col.addView(hints, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 8) })
         list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
         col.clipChildren = false
         col.addView(list, LinearLayout.LayoutParams(-1, -2))
@@ -242,6 +250,39 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
+
+    private lateinit var hints: LinearLayout
+
+    /**
+     * Under the search box: the sites whose name or address has [q] in it (all of them), then up to 3
+     * pages from history that are not among them. A site veiled by 隐私 is not offered.
+     */
+    private fun suggest(q: String) {
+        val c = this
+        hints.removeAllViews()
+        val k = q.trim().lowercase()
+        if (k.isEmpty()) { hints.visibility = View.GONE; return }
+        val sites = Nav.sites.filter { (it.title.lowercase().contains(k) || it.url.lowercase().contains(k)) && !Look.hidesSite(c, it) }
+        val known = sites.map { it.url }.toSet()
+        val pages = if (Look.veil(c) == Look.VEIL_ALL) emptyList() else History.find(c, k, 3 + known.size).filter { it.url !in known }.take(3)
+        fun row(icon: Int, title: String, url: String, open: () -> Unit) {
+            val r = LinearLayout(c).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 16), 0)
+                background = Ui.ripple(c)
+                setOnClickListener { search.setText(""); search.clearFocus(); open() }
+            }
+            r.addView(Ico.view(c, icon, Ui.MUTED, 24), LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)).apply { rightMargin = Ui.dp(c, 16) })
+            val words = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+            words.addView(Ui.text(c, title.ifBlank { url }, 14f, Ui.FG).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            words.addView(Ui.text(c, url.removePrefix("https://").removePrefix("http://").trimEnd('/'), 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            r.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+            hints.addView(r, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
+        }
+        sites.forEach { st -> row(R.drawable.ic_star_on, st.title, st.url) { go(st.url, st.app) } }
+        pages.forEach { p -> row(R.drawable.ic_history, p.title, p.url) { go(p.url) } }
+        hints.visibility = if (hints.childCount == 0) View.GONE else View.VISIBLE
+    }
 
     private fun toUrl(q: String): String = when {
         q.contains("://") -> q
