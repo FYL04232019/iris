@@ -70,10 +70,13 @@ class Sheet(val a: Activity, title: String?) {
             return true
         }
 
-        /** A list inside the sheet that can still scroll up takes the drag itself. */
+        /**
+         * A list inside the sheet that can still scroll up takes the drag itself; a web page (an
+         * add-on's panel) always does: GeckoView does not tell where its page is scrolled to.
+         */
         private fun scrolledInside(e: android.view.MotionEvent): Boolean {
             fun find(v: View): Boolean {
-                if (v.canScrollVertically(-1)) {
+                if (v is org.mozilla.geckoview.GeckoView || v.canScrollVertically(-1)) {
                     val r = android.graphics.Rect(); v.getGlobalVisibleRect(r)
                     if (r.contains(e.rawX.toInt(), e.rawY.toInt())) return true
                 }
