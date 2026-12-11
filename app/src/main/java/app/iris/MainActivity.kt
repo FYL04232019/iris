@@ -156,6 +156,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Update.daily(this)
         render()
         paintTabs()
         toolbar.sync()
@@ -853,19 +854,95 @@ class MainActivity : Activity() {
                 Sheet.Tile("隐私", ic(R.drawable.ic_privacy), on = Look.veil(c) != Look.VEIL_OFF, onIcon = ic(R.drawable.ic_privacy_on)) { privacySheet() },
                 Sheet.Tile("导入", ic(R.drawable.ic_import)) { importNav() },
                 Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
-            ) + if (Lab.on(c)) listOf(Sheet.Tile("诊断", ic(R.drawable.ic_bug)) { startActivity(Intent(c, DiagActivity::class.java)) }) else emptyList())
-            // The version; tapped five times in a row: 实验功能 on (or off again), marked after it.
-            val ver = "Iris " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
-            fun verText() = ver + if (Lab.on(c)) " · 实验" else ""
-            var taps = 0
-            var last = 0L
-            foot(verText()).setOnClickListener { v ->
-                val now = android.os.SystemClock.uptimeMillis()
-                taps = if (now - last < 600) taps + 1 else 1
-                last = now
-                if (taps >= 5) { taps = 0; Lab.set(c, !Lab.on(c)); (v as TextView).text = verText(); IrisApp.instance.tellDiag(); Diag.setRemote(c, Diag.remote(c)) }
-            }
+            ) + (if (Lab.on(c)) listOf(Sheet.Tile("诊断", ic(R.drawable.ic_bug)) { startActivity(Intent(c, DiagActivity::class.java)) }) else emptyList())
+              // 关于, always last: a dot on it when a new version is out.
+              + Sheet.Tile("关于", ic(R.drawable.ic_info), dot = Update.hasNew(c)) { aboutSheet() })
         }.show()
+    }
+
+    /**
+     * Iris, its version (tapped five times in a row: 实验功能 on, or off again, marked after it), and
+     * updating: looked for on opening; a new one, 更新 (fetched with its progress, 取消 stops it; then
+     * Android asks to install it).
+     */
+    private fun aboutSheet() {
+        val c = this
+        val sh = Sheet(this, null)
+        val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 12)) }
+        head.addView(android.widget.ImageView(c).apply { setImageDrawable(packageManager.getApplicationIcon(packageName)) }, LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48)).apply { rightMargin = Ui.dp(c, 12) })
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(Ui.text(c, "Iris", 18f, Ui.FG, bold = true))
+        fun verText() = Update.current(c) + if (Lab.on(c)) " · 实验" else ""
+        val ver = Ui.text(c, verText(), 13f, Ui.MUTED)
+        var taps = 0
+        var last = 0L
+        ver.setOnClickListener {
+            val now = android.os.SystemClock.uptimeMillis()
+            taps = if (now - last < 600) taps + 1 else 1
+            last = now
+            if (taps >= 5) { taps = 0; Lab.set(c, !Lab.on(c)); ver.text = verText(); IrisApp.instance.tellDiag(); Diag.setRemote(c, Diag.remote(c)) }
+        }
+        col.addView(ver)
+        head.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        sh.box.addView(head)
+        sh.box.addView(View(c).apply { setBackgroundColor(Ui.LINE) }, LinearLayout.LayoutParams(-1, Ui.dp(c, 1)))
+        // The update row (56): its words on the left; on the right what it can do.
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 6), 0) }
+        val words = Ui.text(c, "", 15f, Ui.FG)
+        val bar = android.widget.ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Ui.LINE)
+        }
+        val side = Ui.text(c, "", 13f, Ui.MUTED).apply { gravity = Gravity.CENTER }
+        val go = Ui.text(c, "更新", 14f, Ui.CARD, bold = true).apply { gravity = Gravity.CENTER; background = Ui.round(c, Ui.ACCENT, 20); setPadding(Ui.dp(c, 20), 0, Ui.dp(c, 20), 0) }
+        val stop = Ui.text(c, "取消", 14f, Ui.ACCENT, bold = true).apply { gravity = Gravity.CENTER; background = Ui.ripple(c); setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 16), 0) }
+        row.addView(words, LinearLayout.LayoutParams(-2, -2))
+        row.addView(bar, LinearLayout.LayoutParams(0, Ui.dp(c, 4), 1f).apply { leftMargin = Ui.dp(c, 12); rightMargin = Ui.dp(c, 12) })
+        row.addView(View(c), LinearLayout.LayoutParams(0, 0, 1f))
+        row.addView(side, LinearLayout.LayoutParams(-2, -2))
+        row.addView(go, LinearLayout.LayoutParams(-2, Ui.dp(c, 40)))
+        row.addView(stop, LinearLayout.LayoutParams(-2, Ui.dp(c, 40)))
+        sh.box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
+        val gap = row.getChildAt(2)
+        var looking = false
+        var lookFailed = false
+        fun paint() {
+            val p = Update.progress
+            val r = Update.known(c)
+            val fresh = Update.hasNew(c)
+            bar.visibility = if (p >= 0) View.VISIBLE else View.GONE
+            gap.visibility = if (p >= 0) View.GONE else View.VISIBLE
+            stop.visibility = if (p >= 0) View.VISIBLE else View.GONE
+            go.visibility = if (p < 0 && fresh) View.VISIBLE else View.GONE
+            side.visibility = if (p < 0 && !fresh) View.VISIBLE else View.GONE
+            bar.progress = p.coerceAtLeast(0)
+            words.text = when {
+                p >= 0 -> "$p%"
+                fresh -> "新版 " + r!!.version
+                else -> "检查更新"
+            }
+            side.text = when {
+                looking -> "检查中"
+                Update.failed != null -> Update.failed!!
+                lookFailed -> "检查失败"
+                r != null -> "已是最新"
+                else -> ""
+            }
+            row.background = if (p < 0 && !fresh) Ui.ripple(c) else null
+        }
+        fun look() {
+            if (looking || Update.progress >= 0) return
+            looking = true; lookFailed = false; paint()
+            Update.check(c) { got, _ -> looking = false; lookFailed = got == null; paint() }
+        }
+        row.setOnClickListener { if (Update.progress < 0 && !Update.hasNew(c)) look() }
+        go.setOnClickListener { Update.known(c)?.let { Update.start(c, it) } }
+        stop.setOnClickListener { Update.cancel() }
+        Update.watch = { paint() }
+        paint()
+        look()
+        sh.show()
     }
 
     /** One site: its icon (or a letter, or + to add) and its name under it. */

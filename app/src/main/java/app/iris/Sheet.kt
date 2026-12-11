@@ -219,7 +219,7 @@ class Sheet(val a: Activity, title: String?) {
      */
     class Tile(val label: String, val icon: android.graphics.drawable.Drawable?, val danger: Boolean = false,
                val load: ((android.widget.ImageView) -> Unit)? = null, val on: Boolean = false,
-               val onIcon: android.graphics.drawable.Drawable? = null, val go: () -> Unit)
+               val onIcon: android.graphics.drawable.Drawable? = null, val dot: Boolean = false, val go: () -> Unit)
 
     /**
      * Items as a grid, [cols] to a row: white cards on the sheet (no shadow), the icon over the name (two
@@ -247,7 +247,14 @@ class Sheet(val a: Activity, title: String?) {
                     if (d != null) setImageDrawable(d.mutate().apply { setTint(color) })
                     it.load?.invoke(this)
                 }
-                tile.addView(img, LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)).apply { bottomMargin = Ui.dp(a, 6) })
+                // Something new behind it (关于: a new version): a small dot at the icon's top right (M3's small badge).
+                val icon = if (!it.dot) img else FrameLayout(a).apply {
+                    clipChildren = false
+                    addView(img, FrameLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
+                    addView(View(a).apply { background = Ui.round(a, Ui.DANGER, 3) },
+                        FrameLayout.LayoutParams(Ui.dp(a, 6), Ui.dp(a, 6), Gravity.TOP or Gravity.END).apply { topMargin = -Ui.dp(a, 1); rightMargin = -Ui.dp(a, 1) })
+                }
+                tile.addView(icon, LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)).apply { bottomMargin = Ui.dp(a, 6) })
                 tile.addView(Ui.text(a, it.label, 12f, color, bold = it.on).apply {
                     gravity = Gravity.CENTER; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                 }, LinearLayout.LayoutParams(-1, -2))
