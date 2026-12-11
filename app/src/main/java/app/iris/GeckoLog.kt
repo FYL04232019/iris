@@ -18,6 +18,18 @@ object GeckoLog {
         }, after)
     }
 
+    /** The last [seconds] of it, into 诊断 now (诊断's button); [done] on the main thread after. */
+    fun recent(seconds: Int = 60, done: () -> Unit) {
+        val since = stamp.format(java.util.Date(System.currentTimeMillis() - seconds * 1000L))
+        Thread {
+            read("最近 $seconds 秒", since)
+            android.os.Handler(android.os.Looper.getMainLooper()).post(done)
+        }.start()
+    }
+
+    /** While 诊断 records: the engine writes its errors to the system log. */
+    fun follow(on: Boolean) { runCatching { IrisApp.instance.runtime.settings.setConsoleOutputEnabled(on) } }
+
     private fun read(what: String, since: String) {
         val lines = runCatching {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "brief", "--pid=" + android.os.Process.myPid(), "-T", since))
@@ -31,7 +43,8 @@ object GeckoLog {
             val own = t.startsWith("Gecko") && t != "GeckoConsole"
             if (own || schemes.any { text.contains(it) }) Triple(lv, t, text.take(300)) else null
         }.takeLast(40)
-        if (kept.isEmpty()) { Diag.add("Iris", "info", "", "", "$what：内核没写下相关日志"); return }
+        Diag.add("Iris", "info", "", "", "内核日志（$what）：" + (if (kept.isEmpty()) "没有相关的" else "${kept.size} 条"))
+        if (kept.isEmpty()) return
         kept.forEach { (lv, t, text) -> Diag.add("Iris", if (lv == "E" || lv == "F" || lv == "W") "warn" else "info", "", "", "内核日志 $lv/$t：$text") }
     }
 }

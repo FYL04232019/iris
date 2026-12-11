@@ -34,7 +34,7 @@ class IrisApp : Application() {
     val runtime: GeckoRuntime by lazy {
         // extensionsWebAPIEnabled: addons.mozilla.org's 添加到 Firefox works (the store's own install API, as in Firefox).
         GeckoRuntime.create(this, org.mozilla.geckoview.GeckoRuntimeSettings.Builder().extensionsWebAPIEnabled(true).build())
-            .also { r -> runCatching { r.settings.setRemoteDebuggingEnabled(Diag.remote(this)) } }
+            .also { r -> runCatching { r.settings.setRemoteDebuggingEnabled(Diag.remote(this)) }; runCatching { r.settings.setConsoleOutputEnabled(Diag.on(this)) } }
     }
 
     /** The built-in test extension, once it is installed (null until then). */

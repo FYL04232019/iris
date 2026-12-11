@@ -43,7 +43,7 @@ object Diag {
 
     /** Recording: only with 实验功能 on, and its own switch (on at first). */
     fun on(c: Context = IrisApp.instance) = Lab.on(c) && prefs(c).getBoolean("rec", true)
-    fun setRec(c: Context, v: Boolean) { prefs(c).edit().putBoolean("rec", v).apply(); IrisApp.instance.tellDiag() }
+    fun setRec(c: Context, v: Boolean) { prefs(c).edit().putBoolean("rec", v).apply(); IrisApp.instance.tellDiag(); GeckoLog.follow(on(c)) }
 
     /** 远程调试: desktop Firefox's about:debugging, over USB, sees every page and script in Iris. */
     fun remote(c: Context) = Lab.on(c) && prefs(c).getBoolean("remote", false)

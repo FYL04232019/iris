@@ -90,6 +90,8 @@ class DiagActivity : Activity() {
         bar.addView(Ui.text(c, "诊断", 18f, Ui.FG, bold = true), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(c, 4) })
         count = Ui.text(c, "", 12f, Ui.MUTED)
         bar.addView(count, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = Ui.dp(c, 8) })
+        // The engine's own errors of the last minute (not pages' console output), into the list.
+        icon(R.drawable.ic_bug) { GeckoLog.recent(60) { refill() } }
         icon(R.drawable.ic_export) { export() }
         icon(R.drawable.ic_delete) {
             Sheet(c, "清空诊断记录？").apply {
