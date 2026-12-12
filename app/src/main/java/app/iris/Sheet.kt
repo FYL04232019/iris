@@ -420,7 +420,7 @@ class Sheet(val a: Activity, title: String?) {
     }
 
     /** The buttons, right-aligned; the last is the main one. A button returning false keeps the sheet. [left]: one more on the left. */
-    fun buttons(vararg b: Pair<String, () -> Boolean>, left: Pair<String, () -> Unit>? = null) {
+    fun buttons(vararg b: Pair<String, () -> Boolean>, left: Pair<String, () -> Unit>? = null, danger: Boolean = false) {
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
         if (left != null) row.addView(Ui.text(a, left.first, 14f, Ui.DANGER, bold = true).apply {
             gravity = Gravity.CENTER
@@ -434,7 +434,7 @@ class Sheet(val a: Activity, title: String?) {
             row.addView(Ui.text(a, label, 14f, if (main) Ui.CARD else Ui.ACCENT, bold = true).apply {
                 gravity = Gravity.CENTER
                 setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0)
-                background = if (main) Ui.round(a, Ui.ACCENT, 18) else Ui.ripple(a)
+                background = if (main) Ui.round(a, if (danger) Ui.DANGER else Ui.ACCENT, 18) else Ui.ripple(a)
                 setOnClickListener { if (act()) close() }
             }, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)).apply { leftMargin = Ui.dp(a, 8) })
         }

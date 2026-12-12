@@ -934,6 +934,7 @@ class MainActivity : Activity() {
                 Sheet.Tile("导入", ic(R.drawable.ic_import)) { importNav() },
                 Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
             ) + (if (Lab.on(c)) listOf(Sheet.Tile("诊断", ic(R.drawable.ic_bug)) { startActivity(Intent(c, DiagActivity::class.java)) }) else emptyList())
+              + Sheet.Tile("设置", ic(R.drawable.ic_settings)) { startActivity(Intent(c, SettingsActivity::class.java)) }
               // 关于, always last: a dot on it when a new version is out.
               + Sheet.Tile("关于", ic(R.drawable.ic_info), dot = Update.hasNew(c)) { aboutSheet() })
         }.show()

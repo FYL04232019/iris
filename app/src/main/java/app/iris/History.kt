@@ -77,6 +77,13 @@ object History {
             .distinctBy { it.url }.take(n).toList()
     }
 
+    /** The sites visited (each host once, the latest first). */
+    fun hosts(c: Context): List<String> {
+        load(c)
+        return list.asSequence().mapNotNull { runCatching { android.net.Uri.parse(it.url).host }.getOrNull()?.lowercase() }
+            .filter { it.isNotBlank() }.distinct().toList()
+    }
+
     fun title(c: Context, url: String, title: String) {
         if (!keeps(url) || title.isBlank()) return
         load(c)

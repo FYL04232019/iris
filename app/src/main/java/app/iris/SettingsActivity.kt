@@ -1,0 +1,199 @@
+package app.iris
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Toast
+import org.mozilla.geckoview.StorageController.ClearFlags
+
+/**
+ * 设置: a page of its own (as 诊断). 网站数据: 清除缓存 (every site's cached images and files; no one is
+ * signed out) and 清除数据 (a site's cookies and storage, or every site's), as Chrome and Firefox
+ * do it. Scripts' values live in Iris's own extension and are never touched.
+ */
+class SettingsActivity : Activity() {
+    private lateinit var body: LinearLayout
+    private lateinit var title: android.widget.TextView
+    private var inData = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val c = this
+        val root = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
+        val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Ui.dp(c, 4), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4)) }
+        bar.addView(Ico.view(c, R.drawable.ic_back, Ui.FG, 24).apply { background = Ui.ripple(c); setOnClickListener { back() } },
+            LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48)))
+        title = Ui.text(c, "设置", 18f, Ui.FG, bold = true)
+        bar.addView(title, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(c, 4) })
+        root.addView(bar)
+        body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(Ui.dp(c, 12), Ui.dp(c, 4), Ui.dp(c, 12), Ui.dp(c, 16)) }
+        root.addView(ScrollView(c).apply { isVerticalScrollBarEnabled = false; addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        Ui.fitBars(root, bar, Ui.dp(c, 4))
+        setContentView(root)
+        Ui.darkBarIcons(this)
+        main()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = back()
+
+    private fun back() { if (inData) main() else finish() }
+
+    private fun label(text: String, top: Int = 8) {
+        body.addView(Ui.text(this, text, 12f, Ui.ACCENT, bold = true),
+            LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dp(this@SettingsActivity, 6); topMargin = Ui.dp(this@SettingsActivity, top); bottomMargin = Ui.dp(this@SettingsActivity, 6) })
+    }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = Ui.round(this@SettingsActivity, Ui.CARD, 14)
+        clipToOutline = true
+    }.also { body.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+
+    /** A list item: [icon] (or a site's own), its name, a line under it (if any), › when it leads on. */
+    private fun item(box: LinearLayout, name: String, sub: String? = null, icon: Int? = null, site: String? = null,
+                     danger: Boolean = false, more: Boolean = false, go: () -> Unit) {
+        val c = this
+        if (box.childCount > 0) box.addView(View(c).apply { setBackgroundColor(0xFFEEF0F4.toInt()) }, LinearLayout.LayoutParams(-1, 1))
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(c, 16), Ui.dp(c, 8), Ui.dp(c, 12), Ui.dp(c, 8))
+            background = Ui.ripple(c)
+            setOnClickListener { go() }
+        }
+        if (icon != null) row.addView(Ico.view(c, icon, Ui.MUTED, 24), LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)).apply { rightMargin = Ui.dp(c, 16) })
+        if (site != null) row.addView(android.widget.ImageView(c).apply {
+            val b = Icons.peek(c, "https://$site/")
+            if (b != null) setImageBitmap(b) else setImageDrawable(Ico.of(c, R.drawable.ic_web, Ui.MUTED))
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, Ui.dp(c, 6).toFloat())
+            }
+            clipToOutline = true
+        }, LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)).apply { rightMargin = Ui.dp(c, 16) })
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(Ui.text(c, name, 15f, if (danger) Ui.DANGER else Ui.FG).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        if (sub != null) col.addView(Ui.text(c, sub, 12f, Ui.MUTED))
+        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        if (more) row.addView(Ico.view(c, R.drawable.ic_chevron_right, Ui.MUTED, 24), LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)))
+        box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(c, if (sub != null) 72 else 56)))
+    }
+
+    private fun main() {
+        inData = false
+        title.text = "设置"
+        body.removeAllViews()
+        label("网站数据", 4)
+        val box = card()
+        item(box, "清除缓存", "图片和文件，不会退出登录", icon = R.drawable.ic_image) {
+            Sheet(this, "清除缓存？").apply {
+                note("不会退出登录。")
+                buttons("取消" to { true }, "清除" to { clear(null, ClearFlags.ALL_CACHES); true })
+            }.show()
+        }
+        item(box, "清除数据", "Cookie 和网站存储", icon = R.drawable.ic_cookie, more = true) { data() }
+    }
+
+    /** 清除数据: 全部网站, then each site visited (from the history), with a search. */
+    private fun data() {
+        val c = this
+        inData = true
+        title.text = "清除数据"
+        body.removeAllViews()
+        val sites = History.hosts(c).map(::baseDomain).distinct()
+        val search = EditText(c).apply {
+            hint = "搜索网站"
+            setSingleLine()
+            textSize = 15f
+            background = Ui.round(c, Ui.CARD, 28)
+            setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 16), 0)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(Ico.of(c, R.drawable.ic_search, Ui.MUTED), null, null, null)
+            compoundDrawablePadding = Ui.dp(c, 12)
+        }
+        body.addView(search, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)).apply { bottomMargin = Ui.dp(c, 12) })
+        item(card(), "全部网站", danger = true) {
+            Sheet(c, "清除全部网站的数据？").apply {
+                note("所有网站都会退出登录。脚本的存值不受影响。")
+                buttons("取消" to { true }, "清除" to { clearAll(sites); true }, danger = true)
+            }.show()
+        }
+        val head = Ui.text(c, "网站", 12f, Ui.ACCENT, bold = true)
+        body.addView(head, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dp(c, 6); topMargin = Ui.dp(c, 14); bottomMargin = Ui.dp(c, 6) })
+        val list = card()
+        fun paint() {
+            list.removeAllViews()
+            val q = search.text.toString().trim().lowercase()
+            val shown = sites.filter { q.isEmpty() || it.contains(q) }
+            head.visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
+            list.visibility = head.visibility
+            shown.forEach { s ->
+                item(list, s, site = s) {
+                    Sheet(c, "清除 $s 的数据？").apply {
+                        note("会退出登录。")
+                        buttons("取消" to { true }, "清除" to { clear(s, SITE); true })
+                    }.show()
+                }
+            }
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, st: Int, b: Int, n: Int) {}
+            override fun onTextChanged(t: CharSequence?, st: Int, b: Int, n: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) = paint()
+        })
+        paint()
+    }
+
+    /** [site] null: every site. */
+    private fun clear(site: String?, flags: Long) {
+        val sc = IrisApp.instance.runtime.storageController
+        val r = if (site == null) sc.clearData(flags) else sc.clearDataFromBaseDomain(site, flags)
+        Diag.add("Iris", "info", "", "", if (flags == ClearFlags.ALL_CACHES) "清除缓存" else "清除数据：$site")
+        r.accept({ done() }, { e -> failed(e) })
+    }
+
+    /**
+     * Every site's: cookies of all sites at once (the extension keeps none); storage site by site, never
+     * all at once, since Iris's own extension (the scripts' values) keeps its storage too.
+     */
+    private fun clearAll(sites: List<String>) {
+        val sc = IrisApp.instance.runtime.storageController
+        Diag.add("Iris", "info", "", "", "清除数据：全部网站（${sites.size} 个）")
+        var r = sc.clearData(ClearFlags.COOKIES or ClearFlags.AUTH_SESSIONS)
+        sites.forEach { s -> r = r.then<Void> { sc.clearDataFromBaseDomain(s, SITE) } }
+        r.accept({ done() }, { e -> failed(e) })
+    }
+
+    private fun done() = runOnUiThread { Toast.makeText(this, "已清除", Toast.LENGTH_SHORT).show() }
+
+    private fun failed(e: Throwable?) = runOnUiThread {
+        Diag.add("Iris", "error", "", "", "清除失败：" + (e?.message ?: e))
+        Toast.makeText(this, "清除失败", Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        /** A site's data: cookies, storage (localStorage, IndexedDB…), signed-in sessions. */
+        val SITE: Long = ClearFlags.COOKIES or ClearFlags.DOM_STORAGES or ClearFlags.AUTH_SESSIONS
+
+        /** Two-part endings under which a site is three labels (www.example.com.cn → example.com.cn). */
+        private val TWO = setOf(
+            "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
+            "com.hk", "org.hk", "net.hk", "com.tw", "org.tw", "net.tw", "com.mo",
+            "co.uk", "org.uk", "ac.uk", "co.jp", "ne.jp", "or.jp", "ac.jp",
+            "co.kr", "or.kr", "com.au", "net.au", "org.au", "com.sg", "com.my",
+            "com.br", "co.in", "co.nz", "com.ru", "co.id", "com.vn", "com.ph",
+        )
+
+        /** The site a host belongs to (m.example.com → example.com); an address or a bare name as it is. */
+        fun baseDomain(host: String): String {
+            val h = host.trimEnd('.').lowercase()
+            if (h.isEmpty() || !h.contains('.') || h.contains(':') || h.all { it.isDigit() || it == '.' }) return h
+            val p = h.split('.')
+            if (p.size <= 2) return h
+            val n = if (p.takeLast(2).joinToString(".") in TWO) 3 else 2
+            return p.takeLast(n).joinToString(".")
+        }
+    }
+}
