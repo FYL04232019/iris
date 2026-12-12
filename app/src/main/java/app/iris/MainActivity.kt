@@ -155,20 +155,29 @@ class MainActivity : Activity() {
             go = { s -> if (s == null) { Tabs.atHome = true; paintTabs() } else goTo(s) },
             before = { snapHome() },
             after = { paintTabs() },
+            leftOfFirst = { Look.dial(c).also { if (it) showDial(slideIn = true) } },
         )
         edge = BottomEdge(this, toolbar, slide)
         applyLook()
         // 首屏表盘: over everything (the toolbar too) when Iris starts; a tap and the home page is there.
-        if (savedInstanceState == null && Look.dial(c)) {
-            window.insetsController?.setSystemBarsAppearance(0, android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
-            (window.decorView as android.view.ViewGroup).addView(DialView(c) {
-                val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look)
-            }, FrameLayout.LayoutParams(-1, -1))
-        }
+        if (savedInstanceState == null && Look.dial(c)) showDial(slideIn = false)
 
         IrisApp.instance.withTestExtension { }
+    }
+
+    /**
+     * 首屏表盘 over everything (the toolbar too), as the page left of the home page: a tap, or a swipe
+     * left from the middle, and the home page is there. [slideIn]: it comes in from the left (a swipe
+     * right along the bottom on the home page); else it is simply there (Iris starting).
+     */
+    private fun showDial(slideIn: Boolean) {
+        val decor = window.decorView as android.view.ViewGroup
+        for (i in 0 until decor.childCount) if (decor.getChildAt(i) is DialView) return
+        val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(0, look)
+        val dial = DialView(this) { window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look) }
+        decor.addView(dial, FrameLayout.LayoutParams(-1, -1))
+        if (slideIn) dial.slideIn()
     }
 
     override fun onResume() {

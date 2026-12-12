@@ -12,8 +12,10 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * 首屏表盘 (外观 → 首屏): a watch face over the whole screen when Iris starts. One tap anywhere and
- * it goes, leaving the home page as it always is. The face: black, minute ticks, 12/3/6/9, the
+ * 首屏表盘 (外观 → 首屏): a watch face over the whole screen when Iris starts, the page left of the
+ * home page. A tap, or a swipe left begun away from the screen's edges (those are the system's back),
+ * and it goes, leaving the home page as it always is; a swipe right along the bottom of the home
+ * page brings it back. The face: black, minute ticks, 12/3/6/9, the
  * day and date in orange, white hands and a ticking orange second hand. Nothing else.
  */
 class DialView(c: Context, private val done: () -> Unit) : View(c) {
@@ -28,7 +30,7 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
     init {
         isClickable = true
         contentDescription = "表盘"
-        setOnClickListener { hide() }
+        setOnClickListener { hide() } // for accessibility services; touches go through onTouchEvent
     }
 
     private fun next() {
@@ -41,12 +43,71 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
 
     private fun hide() {
         isClickable = false
-        animate().alpha(0f).setDuration(180).withEndAction {
-            visibility = GONE
-            removeCallbacks(tick)
-            (parent as? android.view.ViewGroup)?.removeView(this)
-            done()
-        }.start()
+        animate().alpha(0f).setDuration(180).withEndAction { gone() }.start()
+    }
+
+    private fun gone() {
+        visibility = GONE
+        removeCallbacks(tick)
+        (parent as? android.view.ViewGroup)?.removeView(this)
+        done()
+    }
+
+    /** In from the left (it is the page left of the home page). */
+    fun slideIn() {
+        post {
+            translationX = -width.toFloat()
+            animate().translationX(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
+    }
+
+    // ---- The swipe: it follows the finger left; past a third (or flung) it goes, else back ----
+    private var x0 = 0f
+    private var y0 = 0f
+    private var sliding = false
+    private var tracker: android.view.VelocityTracker? = null
+    private val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (!isClickable) return true
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                animate().cancel()
+                x0 = e.rawX; y0 = e.rawY; sliding = false
+                tracker?.recycle(); tracker = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+                // From near an edge: the system's back gesture, not ours.
+                val edge = 24 * d
+                if (e.rawX < edge || e.rawX > width - edge) { tracker?.recycle(); tracker = null }
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                tracker?.addMovement(e) ?: return true
+                val dx = e.rawX - x0; val dy = e.rawY - y0
+                if (!sliding && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f && dx < 0) sliding = true
+                if (sliding) translationX = minOf(0f, dx)
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                val t = tracker; tracker = null
+                if (!sliding) {
+                    t?.recycle()
+                    if (Math.hypot((e.rawX - x0).toDouble(), (e.rawY - y0).toDouble()) <= slop) hide()
+                    return true
+                }
+                t?.addMovement(e); t?.computeCurrentVelocity(1000)
+                val vx = t?.xVelocity ?: 0f
+                t?.recycle()
+                sliding = false
+                if (-translationX > width / 3f || vx < -1000 * d) {
+                    isClickable = false
+                    animate().translationX(-width.toFloat()).setDuration(180).withEndAction { gone() }.start()
+                } else animate().translationX(0f).setDuration(180).start()
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                tracker?.recycle(); tracker = null
+                if (sliding) { sliding = false; animate().translationX(0f).setDuration(180).start() }
+            }
+        }
+        return true
     }
 
     /** A point [r] from the centre at [deg] (0 = 12 o'clock, clockwise). */

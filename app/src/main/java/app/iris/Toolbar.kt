@@ -693,6 +693,8 @@ class PageSlide(
     private val before: () -> Unit = {},
     /** After the cards are gone (whatever was held back while they were up is done now). */
     private val after: () -> Unit = {},
+    /** Left of the first page (the home page): a page there? Shows it and says true (首屏表盘). */
+    private val leftOfFirst: (() -> Boolean)? = null,
 ) : BottomEdge.Slide {
     private inner class Card(val session: org.mozilla.geckoview.GeckoSession?, var view: View?) {
         var label: View? = null
@@ -819,6 +821,8 @@ class PageSlide(
             else -> -1
         }
         if (target >= 0) { openCard(target); return }
+        // On the first page, pulled right far or fast enough: the page left of it, if there is one.
+        if (origin == 0 && dx > 0 && (vx > fling || dx > w() / 3) && leftOfFirst?.invoke() == true) { openCard(0); return }
         // Slower: the cards stay up.
         settle()
     }
