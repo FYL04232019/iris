@@ -115,6 +115,12 @@ class BrowserActivity : Activity() {
             here = { Tabs.index + 1 },
             go = { s -> if (s == null) { Tabs.atHome = true; if (Tabs.list.isEmpty()) show() else home() } else { Tabs.select(s); show() } },
             before = { snap() },
+            lead = PageSlide.Lead("表盘",
+                on = { Look.dial(c) },
+                here = { false },
+                picture = { DialView.picture(c, window.decorView.width, window.decorView.height) },
+                open = { DialView.pending = true; Tabs.atHome = true; home() },
+            ),
         )
         edge = BottomEdge(this, toolbar, slide)
 

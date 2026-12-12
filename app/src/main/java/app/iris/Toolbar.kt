@@ -693,10 +693,22 @@ class PageSlide(
     private val before: () -> Unit = {},
     /** After the cards are gone (whatever was held back while they were up is done now). */
     private val after: () -> Unit = {},
-    /** Left of the first page (the home page): a page there? Shows it and says true (首屏表盘). */
-    private val leftOfFirst: (() -> Boolean)? = null,
+    /** A card before the home page (首屏表盘), when there is one. */
+    private val lead: Lead? = null,
 ) : BottomEdge.Slide {
-    private inner class Card(val session: org.mozilla.geckoview.GeckoSession?, var view: View?) {
+    /**
+     * The card left of the home page: [on] while it is wanted; [here] while it is what is on screen;
+     * [picture] how it looks; [open] shows it.
+     */
+    class Lead(
+        val name: String,
+        val on: () -> Boolean,
+        val here: () -> Boolean,
+        val picture: () -> android.graphics.Bitmap?,
+        val open: () -> Unit,
+    )
+
+    private inner class Card(val session: org.mozilla.geckoview.GeckoSession?, var view: View?, val lead: Boolean = false) {
         var label: View? = null
         /** Up (negative) while being swiped away; extra left/right while the others close a gap. */
         var dy = 0f
@@ -739,23 +751,40 @@ class PageSlide(
         clear()
         before()
         val list = pages()
-        origin = here().coerceIn(0, list.size - 1)
+        // The lead card (首屏表盘) first, when wanted; on it, it is shown by its picture.
+        val withLead = lead?.on?.invoke() == true
+        val atLead = withLead && lead?.here?.invoke() == true
+        val base = here().coerceIn(0, list.size - 1)
+        origin = if (atLead) 0 else base + (if (withLead) 1 else 0)
         pos = origin.toFloat()
-        live = true
-        cards = list.mapIndexed { k, s -> Card(s, if (k == origin) null else picture(s).also { add(it) }) }.toMutableList()
+        live = !atLead
+        cards = mutableListOf()
+        if (withLead) cards.add(Card(null, leadPicture().also { add(it) }, lead = true))
+        list.forEach { s ->
+            val k = cards.size
+            cards.add(Card(s, if (k == origin && live) null else picture(s).also { add(it) }))
+        }
+        if (atLead) content.visibility = View.INVISIBLE
         frame = Frame().also { add(it) }
-        cards.forEach { c -> c.label = label(c.session).also { add(it) } }
+        cards.forEach { c -> c.label = label(c.session, c.lead).also { add(it) } }
         open = false
         animate(lift, 1f, 150) { lift = it; place() }
     }
 
-    private fun label(s: org.mozilla.geckoview.GeckoSession?): View = LinearLayout(a).apply {
+    private fun leadPicture(): View = android.widget.ImageView(a).apply {
+        scaleType = android.widget.ImageView.ScaleType.FIT_XY
+        setBackgroundColor(android.graphics.Color.BLACK)
+        lead?.picture?.invoke()?.let { setImageBitmap(it) }
+    }
+
+    private fun label(s: org.mozilla.geckoview.GeckoSession?, isLead: Boolean = false): View = LinearLayout(a).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         val u = s?.let { Tabs.urls[it] }.orEmpty()
         val icon = if (u.startsWith("http")) Icons.peek(a, u) else null
         if (icon != null) addView(android.widget.ImageView(a).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(Ui.dp(a, 18), Ui.dp(a, 18)).apply { rightMargin = Ui.dp(a, 6) })
         val name = when {
+            isLead -> lead?.name.orEmpty()
             s == null -> "首页"
             Tabs.isHome(s) -> "新标签页"
             else -> Tabs.titles[s]?.takeIf { it.isNotBlank() } ?: (if (u.startsWith("http")) Icons.host(u) else u.ifBlank { "新标签页" })
@@ -821,8 +850,6 @@ class PageSlide(
             else -> -1
         }
         if (target >= 0) { openCard(target); return }
-        // On the first page, pulled right far or fast enough: the page left of it, if there is one.
-        if (origin == 0 && dx > 0 && (vx > fling || dx > w() / 3) && leftOfFirst?.invoke() == true) { openCard(0); return }
         // Slower: the cards stay up.
         settle()
     }
@@ -868,7 +895,7 @@ class PageSlide(
         bar.view.visibility = View.VISIBLE
         val same = live && cards.indexOf(target) == origin
         cards.clear()
-        if (!same) go(target.session)
+        if (!same) { if (target.lead) lead?.open?.invoke() else go(target.session) }
         after()
         cover?.let { v ->
             reset(v)
@@ -899,7 +926,7 @@ class PageSlide(
             if (k >= cards.size && pos > 0) pos -= 1f.coerceAtMost(pos)
             Tabs.close(s)
             // The last tab gone: only the home page is left, so it opens (as if tapped).
-            if (cards.size == 1) openCard(0)
+            if (cards.count { !it.lead } == 1) openCard(cards.indexOfFirst { !it.lead })
             else animate(step(), 0f, 200) { v -> for (j in k until cards.size) cards[j].shift = v; place() }
         }) { c.dy = it; place() }
     }

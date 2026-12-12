@@ -46,6 +46,12 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
         animate().alpha(0f).setDuration(180).withEndAction { gone() }.start()
     }
 
+    /** At once, no fade (the cards have taken its place). */
+    private fun dismissNow() {
+        isClickable = false
+        gone()
+    }
+
     private fun gone() {
         visibility = GONE
         removeCallbacks(tick)
@@ -65,6 +71,10 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
     private var x0 = 0f
     private var y0 = 0f
     private var sliding = false
+    /** The cards (swipe along the bottom, as on the home page): set by the home page. */
+    var strip: BottomEdge.Slide? = null
+    private var inStrip = false
+    private var striping = false
     private var tracker: android.view.VelocityTracker? = null
     private val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
 
@@ -74,8 +84,9 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
         when (e.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 animate().cancel()
-                x0 = e.rawX; y0 = e.rawY; sliding = false
+                x0 = e.rawX; y0 = e.rawY; sliding = false; striping = false
                 tracker?.recycle(); tracker = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
+                inStrip = strip != null && e.y > height - 56 * d
                 // From near an edge: the system's back gesture, not ours.
                 val edge = 24 * d
                 if (e.rawX < edge || e.rawX > width - edge) { tracker?.recycle(); tracker = null }
@@ -83,11 +94,27 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
             android.view.MotionEvent.ACTION_MOVE -> {
                 tracker?.addMovement(e) ?: return true
                 val dx = e.rawX - x0; val dy = e.rawY - y0
+                // Along the bottom: the cards come up, this one first (it goes once they are up).
+                if (inStrip && !striping && !sliding && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                    striping = true
+                    strip?.start()
+                    alpha = 0f
+                }
+                if (striping) { strip?.move(dx); return true }
                 if (!sliding && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f && dx < 0) sliding = true
                 if (sliding) translationX = minOf(0f, dx)
             }
             android.view.MotionEvent.ACTION_UP -> {
                 val t = tracker; tracker = null
+                if (striping) {
+                    t?.addMovement(e); t?.computeCurrentVelocity(1000)
+                    val vx = t?.xVelocity ?: 0f
+                    t?.recycle()
+                    striping = false
+                    strip?.end(e.rawX - x0, vx)
+                    dismissNow()
+                    return true
+                }
                 if (!sliding) {
                     t?.recycle()
                     if (Math.hypot((e.rawX - x0).toDouble(), (e.rawY - y0).toDouble()) <= slop) hide()
@@ -104,6 +131,7 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
             }
             android.view.MotionEvent.ACTION_CANCEL -> {
                 tracker?.recycle(); tracker = null
+                if (striping) { striping = false; strip?.end(0f, 0f); dismissNow(); return true }
                 if (sliding) { sliding = false; animate().translationX(0f).setDuration(180).start() }
             }
         }
@@ -167,6 +195,22 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
     }
 
     companion object {
+        /** Asked for from a tab's cards: the home page shows it when it comes up. */
+        var pending = false
+
+        /** How it looks now, at half the size of [w] × [h]: the picture on its card. */
+        fun picture(c: Context, w: Int, h: Int): android.graphics.Bitmap? {
+            if (w <= 0 || h <= 0) return null
+            val v = DialView(c) {}
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, w, h)
+            val b = android.graphics.Bitmap.createBitmap(w / 2, h / 2, android.graphics.Bitmap.Config.ARGB_8888)
+            val cv = Canvas(b)
+            cv.scale(0.5f, 0.5f)
+            v.draw(cv)
+            return b
+        }
+
         private val WEEK = arrayOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
     }
 }

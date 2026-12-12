@@ -155,7 +155,12 @@ class MainActivity : Activity() {
             go = { s -> if (s == null) { Tabs.atHome = true; paintTabs() } else goTo(s) },
             before = { snapHome() },
             after = { paintTabs() },
-            leftOfFirst = { Look.dial(c).also { if (it) showDial(slideIn = true) } },
+            lead = PageSlide.Lead("表盘",
+                on = { Look.dial(c) },
+                here = { dialView() != null },
+                picture = { DialView.picture(c, window.decorView.width, window.decorView.height) },
+                open = { Tabs.atHome = true; paintTabs(); showDial(slideIn = false) },
+            ),
         )
         edge = BottomEdge(this, toolbar, slide)
         applyLook()
@@ -170,18 +175,27 @@ class MainActivity : Activity() {
      * left from the middle, and the home page is there. [slideIn]: it comes in from the left (a swipe
      * right along the bottom on the home page); else it is simply there (Iris starting).
      */
+    private fun dialView(): DialView? {
+        val decor = window.decorView as android.view.ViewGroup
+        for (i in 0 until decor.childCount) (decor.getChildAt(i) as? DialView)?.let { return it }
+        return null
+    }
+
     private fun showDial(slideIn: Boolean) {
         val decor = window.decorView as android.view.ViewGroup
-        for (i in 0 until decor.childCount) if (decor.getChildAt(i) is DialView) return
+        if (dialView() != null) return
         val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(0, look)
         val dial = DialView(this) { window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look) }
+        dial.strip = slide
         decor.addView(dial, FrameLayout.LayoutParams(-1, -1))
         if (slideIn) dial.slideIn()
     }
 
     override fun onResume() {
         super.onResume()
+        // 表盘's card, tapped on a tab's cards: it shows now.
+        if (DialView.pending) { DialView.pending = false; if (Look.dial(this)) showDial(slideIn = false) }
         Update.daily(this)
         Addons.daily(this)
         ScriptUpdates.daily(this) { render() }
