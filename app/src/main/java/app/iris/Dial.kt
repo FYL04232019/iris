@@ -12,10 +12,9 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * 首屏表盘 (外观 → 首屏): a watch face over the whole screen when Iris starts, the page left of the
- * home page. A tap, or a swipe left begun away from the screen's edges (those are the system's back),
- * and it goes, leaving the home page as it always is; a swipe right along the bottom of the home
- * page brings it back. The face: black, minute ticks, 12/3/6/9, the
+ * 首屏表盘 (外观 → 首屏): a watch face over the whole screen when Iris starts, the first card (left of
+ * the home page). It moves as every page does: a swipe along the bottom, to the next card or the
+ * cards. A tap on it is the one shortcut: straight to the home page. The face: black, minute ticks, 12/3/6/9, the
  * day and date in orange, white hands and a ticking orange second hand. Nothing else.
  */
 class DialView(c: Context, private val done: () -> Unit) : View(c) {
@@ -67,14 +66,17 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
         }
     }
 
-    // ---- The swipe: it follows the finger left; past a third (or flung) it goes, else back ----
+    // ---- Touches: a tap goes to the home page; a swipe along the bottom brings the cards up, as on
+    // every other page (the same strip, the same cards). Nothing else.
     private var x0 = 0f
     private var y0 = 0f
-    private var sliding = false
-    /** The cards (swipe along the bottom, as on the home page): set by the home page. */
+    /** The cards: set by the home page. */
     var strip: BottomEdge.Slide? = null
+    /** The bottom strip's height (the toolbar's, as on the other pages). */
+    var stripHeight = 0
     private var inStrip = false
     private var striping = false
+    private var moved = false
     private var tracker: android.view.VelocityTracker? = null
     private val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
 
@@ -83,26 +85,22 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
         if (!isClickable) return true
         when (e.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
-                animate().cancel()
-                x0 = e.rawX; y0 = e.rawY; sliding = false; striping = false
+                x0 = e.rawX; y0 = e.rawY; striping = false; moved = false
                 tracker?.recycle(); tracker = android.view.VelocityTracker.obtain().also { it.addMovement(e) }
-                inStrip = strip != null && e.y > height - 56 * d
-                // From near an edge: the system's back gesture, not ours.
-                val edge = 24 * d
-                if (e.rawX < edge || e.rawX > width - edge) { tracker?.recycle(); tracker = null }
+                val nav = rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
+                val bottom = height - nav
+                inStrip = strip != null && e.y <= bottom && e.y >= bottom - stripHeight
             }
             android.view.MotionEvent.ACTION_MOVE -> {
-                tracker?.addMovement(e) ?: return true
+                tracker?.addMovement(e)
                 val dx = e.rawX - x0; val dy = e.rawY - y0
-                // Along the bottom: the cards come up, this one first (it goes once they are up).
-                if (inStrip && !striping && !sliding && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved = true
+                if (inStrip && !striping && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
                     striping = true
                     strip?.start()
                     alpha = 0f
                 }
-                if (striping) { strip?.move(dx); return true }
-                if (!sliding && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f && dx < 0) sliding = true
-                if (sliding) translationX = minOf(0f, dx)
+                if (striping) strip?.move(dx)
             }
             android.view.MotionEvent.ACTION_UP -> {
                 val t = tracker; tracker = null
@@ -115,24 +113,12 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
                     dismissNow()
                     return true
                 }
-                if (!sliding) {
-                    t?.recycle()
-                    if (Math.hypot((e.rawX - x0).toDouble(), (e.rawY - y0).toDouble()) <= slop) hide()
-                    return true
-                }
-                t?.addMovement(e); t?.computeCurrentVelocity(1000)
-                val vx = t?.xVelocity ?: 0f
                 t?.recycle()
-                sliding = false
-                if (-translationX > width / 3f || vx < -1000 * d) {
-                    isClickable = false
-                    animate().translationX(-width.toFloat()).setDuration(180).withEndAction { gone() }.start()
-                } else animate().translationX(0f).setDuration(180).start()
+                if (!moved) hide()
             }
             android.view.MotionEvent.ACTION_CANCEL -> {
                 tracker?.recycle(); tracker = null
-                if (striping) { striping = false; strip?.end(0f, 0f); dismissNow(); return true }
-                if (sliding) { sliding = false; animate().translationX(0f).setDuration(180).start() }
+                if (striping) { striping = false; strip?.end(0f, 0f); dismissNow() }
             }
         }
         return true

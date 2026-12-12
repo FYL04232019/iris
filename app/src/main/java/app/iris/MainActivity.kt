@@ -171,9 +171,8 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 首屏表盘 over everything (the toolbar too), as the page left of the home page: a tap, or a swipe
-     * left from the middle, and the home page is there. [slideIn]: it comes in from the left (a swipe
-     * right along the bottom on the home page); else it is simply there (Iris starting).
+     * 首屏表盘 over everything (the toolbar too), the first card: a tap and the home page is there; a
+     * swipe along the bottom, the cards, as on every page. [slideIn]: it comes in from the left.
      */
     private fun dialView(): DialView? {
         val decor = window.decorView as android.view.ViewGroup
@@ -188,6 +187,7 @@ class MainActivity : Activity() {
         window.insetsController?.setSystemBarsAppearance(0, look)
         val dial = DialView(this) { window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look) }
         dial.strip = slide
+        dial.stripHeight = toolbar.stripHeight
         decor.addView(dial, FrameLayout.LayoutParams(-1, -1))
         if (slideIn) dial.slideIn()
     }
