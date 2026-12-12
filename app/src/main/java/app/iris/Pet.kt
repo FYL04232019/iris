@@ -110,16 +110,15 @@ class Pet {
         cv.translate((w - 220 * u) / 2 + x(t) * u, h * 470 / 844 + dy * u)
         cv.scale(s, s)
 
-        // Tail (gone while lying down: wrapped in front instead).
+        // Tail, behind the body, sitting or lying down.
         val tail = when {
             still -> 0f
             sinceReact < 1500 -> -14 * (1 - cos(2 * PI.toFloat() * (sinceReact % 500) / 500f)) / 2
             else -> -14 * (1 - cos(2 * PI.toFloat() * (t % 3200) / 3200f)) / 2
         }
-        cv.save(); cv.rotate(tail, 138f, 196f); line(TAIL, 1 - loaf); cv.restore()
+        cv.save(); cv.rotate(tail, 138f, 196f); line(TAIL, 1f); cv.restore()
         shape(SIT, 1 - loaf)
         shape(LOAF, loaf)
-        line(LOAF_TAIL, loaf)
         // Feet, stepping while it walks.
         if (loaf < 1f) {
             val fl = if (walk) step(t - walkAt) else 0f
@@ -207,7 +206,6 @@ class Pet {
         private val TAIL = Path().apply { moveTo(136f, 196f); cubicTo(176f, 196f, 188f, 152f, 172f, 124f); cubicTo(164f, 110f, 150f, 114f, 154f, 128f) }
         private val SIT = Path().apply { moveTo(70f, 116f); cubicTo(50f, 148f, 50f, 190f, 62f, 202f); lineTo(138f, 202f); cubicTo(150f, 190f, 150f, 148f, 130f, 116f) }
         private val LOAF = Path().apply { moveTo(58f, 120f); cubicTo(28f, 140f, 30f, 204f, 62f, 204f); lineTo(138f, 204f); cubicTo(170f, 204f, 172f, 140f, 142f, 120f) }
-        private val LOAF_TAIL = Path().apply { moveTo(150f, 196f); cubicTo(130f, 212f, 84f, 212f, 64f, 200f) }
         private val EAR_L = Path().apply { moveTo(64f, 70f); lineTo(62f, 22f); lineTo(96f, 46f); close() }
         private val EAR_R = Path().apply { moveTo(136f, 70f); lineTo(138f, 22f); lineTo(104f, 46f); close() }
         private val NOSE = Path().apply { moveTo(95f, 94f); lineTo(105f, 94f); lineTo(100f, 99f); close() }
