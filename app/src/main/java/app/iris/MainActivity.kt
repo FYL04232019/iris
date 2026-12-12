@@ -158,6 +158,15 @@ class MainActivity : Activity() {
         )
         edge = BottomEdge(this, toolbar, slide)
         applyLook()
+        // 首屏表盘: over everything (the toolbar too) when Iris starts; a tap and the home page is there.
+        if (savedInstanceState == null && Look.dial(c)) {
+            window.insetsController?.setSystemBarsAppearance(0, android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+            (window.decorView as android.view.ViewGroup).addView(DialView(c) {
+                val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look)
+            }, FrameLayout.LayoutParams(-1, -1))
+        }
 
         IrisApp.instance.withTestExtension { }
     }
@@ -601,6 +610,9 @@ class MainActivity : Activity() {
         pickTiles(s, listOf("网格", "一列", "两列", "三列").mapIndexed { i, name ->
             name to View(c).apply { setBackgroundColor(Color.WHITE); background = LayoutSketch(c, i) }
         }, layouts.indexOf(Look.layout(c)).coerceAtLeast(0)) { i -> Look.setLayout(c, layouts[i]); render() }
+        // 首屏: the watch face when Iris starts.
+        s.label("首屏")
+        s.toggle("表盘", Look.dial(c)) { on -> Look.setDial(c, on) }
         // 颜色 (app mode's status bar): where its colour is taken from, as cards too.
         s.label("颜色")
         s.box.addView(BarColor.row(c), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 4); bottomMargin = Ui.dp(c, 8) })

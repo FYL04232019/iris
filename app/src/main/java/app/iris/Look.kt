@@ -40,6 +40,10 @@ object Look {
     fun setColor(c: Context, color: Int) = prefs(c).edit().putString("bg", BG_COLOR).putInt("color", color).apply()
     fun setLayout(c: Context, layout: String) = prefs(c).edit().putString("layout", layout).apply()
 
+    /** 首屏表盘: a watch face when Iris starts, gone at a tap. Off by default. */
+    fun dial(c: Context) = prefs(c).getBoolean("dial", false)
+    fun setDial(c: Context, on: Boolean) = prefs(c).edit().putBoolean("dial", on).apply()
+
     // ---- 隐私遮挡: for screenshots, the apps' and sites' icons and names (and the tags) are blurred ----
 
     const val VEIL_OFF = 0
