@@ -155,7 +155,7 @@ class MainActivity : Activity() {
             go = { s -> if (s == null) { Tabs.atHome = true; paintTabs() } else goTo(s) },
             before = { snapHome() },
             after = { paintTabs() },
-            lead = PageSlide.Lead("表盘",
+            lead = PageSlide.Lead("首屏",
                 on = { Look.dial(c) },
                 here = { dialView() != null },
                 picture = { DialView.picture(c, window.decorView.width, window.decorView.height) },
@@ -633,13 +633,26 @@ class MainActivity : Activity() {
         pickTiles(s, listOf("网格", "一列", "两列", "三列").mapIndexed { i, name ->
             name to View(c).apply { setBackgroundColor(Color.WHITE); background = LayoutSketch(c, i) }
         }, layouts.indexOf(Look.layout(c)).coerceAtLeast(0)) { i -> Look.setLayout(c, layouts[i]); render() }
-        // 首屏: the watch face when Iris starts.
+        // 首屏: what comes before the home page when Iris starts, as cards too (each its picture).
         s.label("首屏")
-        s.toggle("表盘", Look.dial(c)) { on -> Look.setDial(c, on) }
+        val faces = listOf(Look.FACE_NONE, Look.FACE_DIAL, Look.FACE_PET)
+        val dw = window.decorView.width; val dh = window.decorView.height
+        pickTiles(s, listOf(
+            "无" to View(c).apply { setBackgroundColor(Ui.BG) },
+            "表盘" to facePreview(Look.FACE_DIAL, dw, dh),
+            "宠物" to facePreview(Look.FACE_PET, dw, dh),
+        ), faces.indexOf(Look.face(c)).coerceAtLeast(0)) { i -> Look.setFace(c, faces[i]) }
         // 颜色 (app mode's status bar): where its colour is taken from, as cards too.
         s.label("颜色")
         s.box.addView(BarColor.row(c), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 4); bottomMargin = Ui.dp(c, 8) })
         s.show()
+    }
+
+    /** A 首屏's preview: how it looks now, the whole screen made small, on black. */
+    private fun facePreview(face: String, w: Int, h: Int): View = ImageView(this).apply {
+        setBackgroundColor(Color.BLACK)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        DialView.picture(this@MainActivity, w, h, face)?.let { setImageBitmap(it) }
     }
 
     /** 图片's preview: the picked picture, or a picture icon before one is picked. */

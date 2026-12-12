@@ -40,9 +40,17 @@ object Look {
     fun setColor(c: Context, color: Int) = prefs(c).edit().putString("bg", BG_COLOR).putInt("color", color).apply()
     fun setLayout(c: Context, layout: String) = prefs(c).edit().putString("layout", layout).apply()
 
-    /** 首屏表盘: a watch face when Iris starts, gone at a tap. Off by default. */
-    fun dial(c: Context) = prefs(c).getBoolean("dial", false)
-    fun setDial(c: Context, on: Boolean) = prefs(c).edit().putBoolean("dial", on).apply()
+    /** 首屏: what is shown before the home page when Iris starts: nothing (the default), 表盘 or 宠物. */
+    const val FACE_NONE = "none"
+    const val FACE_DIAL = "dial"
+    const val FACE_PET = "pet"
+
+    fun face(c: Context): String = prefs(c).getString("face", null)
+        ?: if (prefs(c).getBoolean("dial", false)) FACE_DIAL else FACE_NONE  // before 宠物: a 表盘 switch
+    fun setFace(c: Context, face: String) = prefs(c).edit().putString("face", face).apply()
+
+    /** A 首屏 is wanted (表盘 or 宠物). */
+    fun dial(c: Context) = face(c) != FACE_NONE
 
     // ---- 隐私遮挡: for screenshots, the apps' and sites' icons and names (and the tags) are blurred ----
 

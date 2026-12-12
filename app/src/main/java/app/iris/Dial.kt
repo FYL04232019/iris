@@ -12,12 +12,15 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * 首屏表盘 (外观 → 首屏): a watch face over the whole screen when Iris starts, the first card (left of
+ * 首屏 (外观 → 首屏): a watch face (or 宠物: [Pet]) over the whole screen when Iris starts, the first card (left of
  * the home page). It moves as every page does: a swipe along the bottom, to the next card or the
  * cards. A tap on it is the one shortcut: straight to the home page. The face: black, minute ticks, 12/3/6/9, the
  * day and date in orange, white hands and a ticking orange second hand. Nothing else.
  */
-class DialView(c: Context, private val done: () -> Unit) : View(c) {
+class DialView(c: Context, face: String = Look.face(c), private val done: () -> Unit) : View(c) {
+    /** 宠物 (the time and a cat) in place of the watch face. */
+    private val pet = if (face == Look.FACE_PET) Pet().apply { h24 = android.text.format.DateFormat.is24HourFormat(c) } else null
+
     private val d = c.resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -28,7 +31,7 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
 
     init {
         isClickable = true
-        contentDescription = "表盘"
+        contentDescription = if (pet != null) "宠物" else "表盘"
         setOnClickListener { hide() } // for accessibility services; touches go through onTouchEvent
     }
 
@@ -114,7 +117,11 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
                     return true
                 }
                 t?.recycle()
-                if (!moved) hide()
+                if (!moved) {
+                    // 宠物: the first tap is for the cat; the next one, the home page.
+                    val pt = pet
+                    if (pt != null && !pt.reacting) { pt.react(); invalidate() } else hide()
+                }
             }
             android.view.MotionEvent.ACTION_CANCEL -> {
                 tracker?.recycle(); tracker = null
@@ -130,6 +137,11 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
+        pet?.let {
+            it.draw(cv, w, h)
+            if (isAttachedToWindow && visibility == VISIBLE) postInvalidateOnAnimation()
+            return
+        }
         val cx = w / 2; val cy = h * 0.47f
         val k = min(w / 2 - 24 * d, 150 * d) / 126f // laid out for a 126-unit face; everything scales with it
         cv.drawColor(Color.BLACK)
@@ -185,9 +197,10 @@ class DialView(c: Context, private val done: () -> Unit) : View(c) {
         var pending = false
 
         /** How it looks now, at half the size of [w] × [h]: the picture on its card. */
-        fun picture(c: Context, w: Int, h: Int): android.graphics.Bitmap? {
+        fun picture(c: Context, w: Int, h: Int, face: String = Look.face(c)): android.graphics.Bitmap? {
             if (w <= 0 || h <= 0) return null
-            val v = DialView(c) {}
+            val v = DialView(c, face) {}
+            v.pet?.still = true
             v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
             v.layout(0, 0, w, h)
             val b = android.graphics.Bitmap.createBitmap(w / 2, h / 2, android.graphics.Bitmap.Config.ARGB_8888)
