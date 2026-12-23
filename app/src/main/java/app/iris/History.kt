@@ -43,11 +43,15 @@ object History {
     }
 
     private fun save(c: Context) {
-        val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("u", it.url).put("t", it.title).put("at", it.at)) }
-        val text = a.toString()
+        // Only the list is copied here; made into text and written off the main thread.
+        val now = list.toList()
         val f = file(c)
-        pool.execute { runCatching { val tmp = File(f.path + ".tmp"); tmp.writeText(text); tmp.renameTo(f) } }
+        pool.execute { runCatching {
+            val a = JSONArray()
+            now.forEach { a.put(JSONObject().put("u", it.url).put("t", it.title).put("at", it.at)) }
+            val text = a.toString()
+            val tmp = File(f.path + ".tmp"); tmp.writeText(text); tmp.renameTo(f)
+        } }
     }
 
     private fun day(t: Long): Long = Calendar.getInstance().apply {

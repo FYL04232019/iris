@@ -101,7 +101,11 @@ function listenToIris() {
   iris = port;
   port.onMessage.addListener((m) => {
     if (m && m.kind === 'scripts' && Array.isArray(m.scripts)) { useList(m.scripts); D('info', -1, '', '收到脚本列表：' + m.scripts.length + ' 个（' + m.scripts.filter((x) => x.enabled).map((x) => x.meta.name).join('、') + '）'); }
-    if (m && m.kind === 'diag') { diagOn = !!m.on; flushDiag(); }
+    if (m && m.kind === 'diag') {
+      diagOn = !!m.on;
+      flushDiag();
+      for (const p of pages.keys()) { try { p.postMessage({ kind: 'diag', on: diagOn }); } catch (e) { /* gone */ } }
+    }
   });
   port.onDisconnect.addListener(() => {
     if (iris === port) iris = null;
@@ -367,7 +371,7 @@ browser.runtime.onConnect.addListener((port) => {
   const frame = port.sender && port.sender.frameId ? '（子框架 ' + port.sender.frameId + '）' : '';
   D('info', tabId, purl, '页面连上后台' + frame + (tabId < 0 ? '；拿不到标签编号（GM_getTab/GM_saveTab 用不了）' : ''));
   // Which tab the extension calls this one (the page passes it on to Iris for the log).
-  try { port.postMessage({ kind: 'you', tabId }); } catch (e) { /* gone */ }
+  try { port.postMessage({ kind: 'you', tabId, diag: diagOn }); } catch (e) { /* gone */ }
   port.onDisconnect.addListener(() => {
     const ids = [...(pages.get(port) || [])].map(nameOf);
     pages.delete(port);

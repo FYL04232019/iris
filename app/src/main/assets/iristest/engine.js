@@ -11,6 +11,8 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
   const t0 = Date.now();
   // 诊断: a line for Iris's log (the background drops it while 诊断 is off).
   const L = (lv, text, src) => { try { bg.postMessage({ kind: 'diag-log', l: lv, x: String(text).slice(0, 1000), s: src }); } catch (e) { /* gone */ } };
+  // 诊断 on, as the background says (when the page connects, and as it changes).
+  let diag = false;
   let sets = 0;
   let lastSet = 0;
   let seq = 0;
@@ -46,7 +48,10 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
       if (!v) return;
       if (m.value === undefined) delete v[m.key]; else v[m.key] = m.value;
       changed(m.id, m.key, m.old, m.value, true);
+    } else if (m.kind === 'diag') {
+      diag = !!m.on;
     } else if (m.kind === 'you') {
+      diag = !!m.diag;
       // Which tab the extension calls this one: told to Iris (top page), so the log ties them together.
       if (isTop && nativePort) { try { nativePort.postMessage({ kind: 'diag-tab', ext: m.tabId }); } catch (e) { /* none */ } }
     } else if (m.kind === 'tab-closed') {
@@ -237,7 +242,9 @@ globalThis.__irisEngine = (bg, nativePort, home) => {
           '首字节 ' + Math.round(n.responseStart - n.requestStart) + ' ms，收完 ' + Math.round(n.responseEnd - n.requestStart) + ' ms' + (n.type && n.type !== 'navigate' ? '，' + n.type : '');
       } catch (e) { return ''; }
     };
+    // (Only while 诊断 is on: counting the page's letters makes it lay itself out.)
     const shape = (when) => {
+      if (!diag) return;
       try {
         const b = document.body;
         const all = document.getElementsByTagName('*').length;
