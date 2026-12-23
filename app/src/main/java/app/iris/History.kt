@@ -1,57 +1,110 @@
 package app.iris
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Context
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
+import android.os.OperationCanceledException
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.AbsListView
+import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.ListView
+import android.widget.TextView
 import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
 import java.util.concurrent.Executors
 
 /**
- * History: each page opened (its title, address, when), kept on the phone only (files/history.json).
- * One entry per address per day (the latest visit); at most 2000.
+ * History: each page opened (its title, address, when), kept on the phone only (databases/history.db).
+ * One entry per address per day (the latest visit); past [CAP] the oldest go. Everything here is read
+ * and written on one background thread, in the order asked; answers come back on the main thread.
  */
 object History {
-    class Entry(val url: String, var title: String, var at: Long)
+    class Entry(val id: Long, val url: String, val title: String, val at: Long)
 
-    private const val KEEP = 2000
-    private const val SHOWN = 200
-    private val list = mutableListOf<Entry>()
-    private var loaded = false
+    private const val CAP = 25L * 1024 * 1024
+    private const val DAY = 86400_000L
     private val pool = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var opened: SQLiteDatabase? = null
 
-    private fun file(c: Context) = File(c.filesDir, "history.json")
-
-    private fun load(c: Context) {
-        if (loaded) return
-        loaded = true
-        runCatching {
-            val a = JSONArray(file(c).readText())
-            for (i in 0 until a.length()) a.getJSONObject(i).let { list += Entry(it.getString("u"), it.optString("t"), it.getLong("at")) }
+    /**
+     * h: the address's hash, to find an address by without a second copy of it in an index.
+     * hidden: an address that only sent on to another one (a redirect): not listed, but its site is
+     * among [hosts], since it can have set cookies.
+     */
+    private class Db(c: Context) : SQLiteOpenHelper(c, "history.db", null, 1) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE visits(id INTEGER PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL, at INTEGER NOT NULL, h INTEGER NOT NULL, hidden INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX visits_at ON visits(at)")
+            db.execSQL("CREATE INDEX visits_h ON visits(h)")
         }
+        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {}
     }
 
-    private fun save(c: Context) {
-        // Only the list is copied here; made into text and written off the main thread.
-        val now = list.toList()
-        val f = file(c)
-        pool.execute { runCatching {
-            val a = JSONArray()
-            now.forEach { a.put(JSONObject().put("u", it.url).put("t", it.title).put("at", it.at)) }
-            val text = a.toString()
-            val tmp = File(f.path + ".tmp"); tmp.writeText(text); tmp.renameTo(f)
-        } }
+    /** Up to v0.2.32 the history was this file. */
+    private fun oldFile(c: Context) = File(c.filesDir, "history.json")
+
+    /** On the background thread only. */
+    private fun db(c: Context): SQLiteDatabase = opened ?: Db(c.applicationContext).writableDatabase.also { opened = it; bring(c, it) }
+
+    /** The old file's entries, all or none; the file goes only once they are in. Not done: tried again at the next start. */
+    private fun bring(c: Context, db: SQLiteDatabase) {
+        val f = oldFile(c)
+        if (!f.exists()) return
+        try {
+            val a = JSONArray(f.readText())
+            within(db) {
+                // The oldest first, as they came; one already in (the file could not be deleted) is passed over.
+                for (i in a.length() - 1 downTo 0) a.getJSONObject(i).let {
+                    val url = it.getString("u"); val at = it.getLong("at")
+                    val there = DatabaseUtils.longForQuery(db, "SELECT count(*) FROM visits WHERE h=? AND url=? AND at=?", arrayOf(url.hashCode().toString(), url, at.toString()))
+                    if (there == 0L) insert(db, url, it.optString("t"), at, false)
+                }
+            }
+            f.delete()
+        } catch (e: Exception) { failed("搬旧记录", e) }
+    }
+
+    private fun failed(what: String, e: Exception) = Diag.add("Iris", "error", "", "", "历史：${what}失败（${e.javaClass.simpleName}）")
+
+    private inline fun within(db: SQLiteDatabase, f: () -> Unit) {
+        db.beginTransaction()
+        try { f(); db.setTransactionSuccessful() } finally { db.endTransaction() }
+    }
+
+    private fun insert(db: SQLiteDatabase, url: String, title: String, at: Long, hidden: Boolean) {
+        db.insertOrThrow("visits", null, ContentValues().apply {
+            put("url", url); put("title", title); put("at", at); put("h", url.hashCode()); put("hidden", if (hidden) 1 else 0)
+        })
+    }
+
+    private fun write(c: Context, what: String, f: (SQLiteDatabase) -> Unit) {
+        pool.execute { try { f(db(c)) } catch (e: Exception) { failed(what, e) } }
+    }
+
+    /** [done] on the main thread, with null when it could not be read; not called once [stop] is cancelled. */
+    private fun <T> read(c: Context, stop: CancellationSignal?, f: (SQLiteDatabase) -> T, done: (T?) -> Unit) {
+        pool.execute {
+            if (stop?.isCanceled == true) return@execute
+            val r = try { f(db(c)) } catch (e: OperationCanceledException) { return@execute } catch (e: Exception) { failed("读取", e); null }
+            main.post { if (stop?.isCanceled != true) done(r) }
+        }
     }
 
     private fun day(t: Long): Long = Calendar.getInstance().apply {
@@ -61,131 +114,286 @@ object History {
     /** Worth keeping: web pages only (not Iris's own, not about:/data:/blob:). */
     private fun keeps(url: String) = url.startsWith("http://") || url.startsWith("https://")
 
-    fun visit(c: Context, url: String) {
+    /** [title]: the page's, when already known (else the one it had earlier today). [hidden]: see [Db]. */
+    fun visit(c: Context, url: String, title: String, hidden: Boolean) {
         if (!keeps(url)) return
-        load(c)
         val now = System.currentTimeMillis()
-        val today = day(now)
-        val old = list.firstOrNull { it.url == url && day(it.at) == today }
-        if (old != null) list.remove(old)
-        list.add(0, Entry(url, old?.title.orEmpty(), now))
-        while (list.size > KEEP) list.removeAt(list.size - 1)
-        save(c)
+        write(c, "记录") { db ->
+            val from = day(now)
+            val same = "h=? AND url=? AND hidden=? AND at>=? AND at<?"
+            val args = arrayOf(url.hashCode().toString(), url, if (hidden) "1" else "0", from.toString(), (from + DAY).toString())
+            within(db) {
+                val name = title.ifBlank {
+                    db.rawQuery("SELECT title FROM visits WHERE $same ORDER BY at DESC LIMIT 1", args).use { if (it.moveToFirst()) it.getString(0) else "" }
+                }
+                db.delete("visits", same, args)
+                insert(db, url, name, now, hidden)
+            }
+            trim(db)
+        }
     }
 
-    /** The latest pages whose title or address has [q] in it (case aside), each address once, at most [n]. */
-    fun find(c: Context, q: String, n: Int): List<Entry> {
-        load(c)
-        val k = q.lowercase()
-        return list.asSequence().filter { it.url.lowercase().contains(k) || it.title.lowercase().contains(k) }
-            .distinctBy { it.url }.take(n).toList()
+    /** Past [CAP]: the oldest go, until it is within it again. */
+    private fun trim(db: SQLiteDatabase) {
+        fun ask(what: String) = DatabaseUtils.longForQuery(db, "PRAGMA $what", null)
+        while ((ask("page_count") - ask("freelist_count")) * ask("page_size") > CAP) {
+            if (db.delete("visits", "id IN (SELECT id FROM visits ORDER BY at, id LIMIT 200)", null) == 0) return
+        }
     }
 
-    /** The sites visited (each host once, the latest first). */
-    fun hosts(c: Context): List<String> {
-        load(c)
-        return list.asSequence().mapNotNull { runCatching { android.net.Uri.parse(it.url).host }.getOrNull()?.lowercase() }
-            .filter { it.isNotBlank() }.distinct().toList()
-    }
-
+    /** The page now at [url] is called [title]. */
     fun title(c: Context, url: String, title: String) {
         if (!keeps(url) || title.isBlank()) return
-        load(c)
-        val e = list.firstOrNull { it.url == url } ?: return
-        if (e.title == title) return
-        e.title = title
-        save(c)
+        write(c, "改标题") { db ->
+            db.execSQL("UPDATE visits SET title=? WHERE id=(SELECT id FROM visits WHERE h=? AND url=? AND hidden=0 ORDER BY at DESC LIMIT 1) AND title<>?",
+                arrayOf<Any>(title, url.hashCode(), url, title))
+        }
     }
+
+    private fun remove(c: Context, e: Entry) = write(c, "删除") { it.delete("visits", "id=?", arrayOf(e.id.toString())) }
+
+    private fun clear(c: Context) = write(c, "清除") { db ->
+        db.delete("visits", null, null)
+        oldFile(c).delete()       // if it could not be brought over: not to come back later
+        db.execSQL("VACUUM")      // nothing of it left in the file's free space
+    }
+
+    /** The latest [n] older than [after] (null: from the newest), with [q] in the title or address (case aside). */
+    private fun rows(db: SQLiteDatabase, q: String, after: Entry?, n: Int, all: Boolean = false, stop: CancellationSignal? = null): List<Entry> {
+        val args = mutableListOf<String>()
+        var where = if (all) "1" else "hidden=0"
+        if (after != null) { where += " AND at<=? AND (at<? OR id<?)"; args += listOf(after.at.toString(), after.at.toString(), after.id.toString()) }
+        if (q.isNotEmpty()) {
+            val like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            where += " AND (url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')"; args += listOf(like, like)
+        }
+        return db.rawQuery("SELECT id, url, title, at FROM visits WHERE $where ORDER BY at DESC, id DESC LIMIT $n", args.toTypedArray(), stop).use { r ->
+            val got = ArrayList<Entry>()
+            while (r.moveToNext()) got += Entry(r.getLong(0), r.getString(1), r.getString(2), r.getLong(3))
+            got
+        }
+    }
+
+    /**
+     * The latest pages whose title or address has [q] in it (case aside), each address once, at most [n].
+     * Asked again before the answer: cancel [stop], and the earlier one is dropped.
+     */
+    fun find(c: Context, q: String, n: Int, stop: CancellationSignal, done: (List<Entry>) -> Unit) = read(c, stop, { db ->
+        val got = LinkedHashMap<String, Entry>()
+        var after: Entry? = null
+        while (got.size < n) {
+            val some = rows(db, q, after, 50, stop = stop)
+            for (e in some) if (got.size < n) got.putIfAbsent(e.url, e)
+            if (some.size < 50) break
+            after = some.last()
+        }
+        got.values.toList()
+    }) { done(it.orEmpty()) }
+
+    /** The sites visited (each host once, the latest first); null: could not be read. */
+    fun hosts(c: Context, done: (List<String>?) -> Unit) = read(c, null, { db ->
+        val got = LinkedHashSet<String>()
+        var after: Entry? = null
+        while (true) {
+            val some = rows(db, "", after, 1000, all = true)
+            some.forEach { e -> runCatching { android.net.Uri.parse(e.url).host }.getOrNull()?.lowercase()?.let { if (it.isNotBlank()) got += it } }
+            if (some.size < 1000) break
+            after = some.last()
+        }
+        got.toList()
+    }, done)
 
     /** The history panel: search, by day (今天 / 昨天 / date), swipe left to remove one, 清除: all. [open]: a page tapped. */
     fun sheet(a: Activity, open: (String) -> Unit) {
-        load(a)
-        val s = Sheet(a, "历史")
-        val search = s.field("搜索", "")
-        val rows = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(rows) }
-        val maxH = (a.resources.displayMetrics.heightPixels * 0.6f).toInt()
-        s.box.addView(object : FrameLayout(a) {
-            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
-        }.apply { addView(scroll) }, LinearLayout.LayoutParams(-1, -2))
-        val today = day(System.currentTimeMillis())
-        val fmt = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
-        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
-        fun label(t: Long) = when (day(t)) { today -> "今天"; today - 86400_000L -> "昨天"; else -> fmt.format(java.util.Date(t)) }
-
-        fun paint() {
-            rows.removeAllViews()
-            val q = search.text.toString().trim().lowercase()
-            val shown = list.asSequence().filter { q.isEmpty() || it.url.lowercase().contains(q) || it.title.lowercase().contains(q) }.take(SHOWN).toList()
-            if (shown.isEmpty()) rows.addView(Ui.text(a, if (list.isEmpty()) "还没有记录" else "没有找到", 13f, Ui.MUTED).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(-1, Ui.dp(a, 64)))
-            var last = ""
-            shown.forEach { e ->
-                val l = label(e.at)
-                if (l != last) {
-                    last = l
-                    rows.addView(Ui.text(a, l, 12f, Ui.MUTED, bold = true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 8); bottomMargin = Ui.dp(a, 4) })
-                }
-                rows.addView(row(a, e, time.format(java.util.Date(e.at)), { s.close(); open(e.url) }) {
-                    list.remove(e); save(a)
-                }, LinearLayout.LayoutParams(-1, Ui.dp(a, 72)))
-            }
+        // Shown with its first page in it, so that it comes up at its full height.
+        read(a, null, { rows(it, "", null, PAGE) }) { first ->
+            if (!a.isFinishing && !a.isDestroyed) Panel(a, first, open)
         }
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(t: CharSequence?, st: Int, c: Int, af: Int) {}
-            override fun onTextChanged(t: CharSequence?, st: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(e: Editable?) = paint()
-        })
-        paint()
-        if (list.isNotEmpty()) s.buttons("清除" to {
-            Sheet.ask(a, "清除历史", "全部历史记录都会删掉。", "清除") { list.clear(); save(a) }
-            true
-        })
-        s.show()
     }
 
-    /** One page: its icon (kept ones only: a letter else), title, address and time; swipe left: [remove]. */
-    private fun row(a: Activity, e: Entry, at: String, tap: () -> Unit, remove: () -> Unit): View {
-        val r = LinearLayout(a).apply {
+    private const val PAGE = 60
+
+    /** The panel's list: a page at a time, the next one read before the end is reached. */
+    private class Panel(val a: Activity, first: List<Entry>?, val open: (String) -> Unit) : BaseAdapter() {
+        private val s = Sheet(a, "历史")
+        private val search = s.field("搜索", "")
+        private val none = Ui.text(a, "", 13f, Ui.MUTED).apply { gravity = Gravity.CENTER }
+        private val list = ListView(a).apply { isVerticalScrollBarEnabled = false; divider = null; dividerHeight = 0; setSelector(android.R.color.transparent) }
+        private val today = day(System.currentTimeMillis())
+        private val fmt = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
+        private val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
+
+        /** What is listed: a day's name (String), then its pages ([Entry]). */
+        private val items = ArrayList<Any>()
+        private var q = ""
+        private var last: Entry? = null      // the oldest one read: the next page starts after it
+        private var ended = false
+        private var stop: CancellationSignal? = null   // the reading under way
+
+        init {
+            val maxH = (a.resources.displayMetrics.heightPixels * 0.6f).toInt()
+            s.box.addView(object : FrameLayout(a) {
+                override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
+            }.apply {
+                addView(list, FrameLayout.LayoutParams(-1, -2))
+                addView(none, FrameLayout.LayoutParams(-1, Ui.dp(a, 64)))
+            }, LinearLayout.LayoutParams(-1, -2))
+            list.adapter = this
+            put(first)
+            list.setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(v: AbsListView, state: Int) {}
+                override fun onScroll(v: AbsListView, from: Int, seen: Int, total: Int) { if (from + seen >= total - 20) more() }
+            })
+            search.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(t: CharSequence?, st: Int, c: Int, af: Int) {}
+                override fun onTextChanged(t: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(e: Editable?) {
+                    val now = search.text.toString().trim()
+                    if (now != q) { q = now; load(true) }
+                }
+            })
+            if (items.isNotEmpty()) s.buttons("清除" to {
+                Sheet.ask(a, "清除历史", "全部历史记录都会删掉。", "清除") { clear(a) }
+                true
+            })
+            s.onClose { stop?.cancel() }
+            s.show()
+        }
+
+        private fun more() { if (!ended && stop == null) load(false) }
+
+        /** The next page; [anew]: the first one of another search (what is listed stays until it comes). */
+        private fun load(anew: Boolean) {
+            stop?.cancel()
+            val mine = CancellationSignal()
+            stop = mine
+            val words = q
+            val after = if (anew) null else last
+            read(a, mine, { rows(it, words, after, PAGE, stop = mine) }) { got ->
+                stop = null
+                if (anew) { items.clear(); last = null }
+                put(got)
+                if (anew) list.setSelection(0)
+            }
+        }
+
+        private fun put(got: List<Entry>?) {
+            ended = got == null || got.size < PAGE
+            got?.forEach { e ->
+                val l = label(e.at)
+                if (last?.let { label(it.at) } != l || items.isEmpty()) items += l
+                items += e
+                last = e
+            }
+            if (ended && items.lastOrNull() is String) items.removeAt(items.size - 1)
+            changed(if (got == null) "读取失败" else if (q.isEmpty()) "还没有记录" else "没有找到")
+        }
+
+        private fun changed(empty: String) {
+            none.text = empty
+            none.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            list.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+            notifyDataSetChanged()
+        }
+
+        private fun gone(e: Entry) {
+            remove(a, e)
+            val i = items.indexOf(e)
+            if (i < 0) return
+            items.removeAt(i)
+            // The day's last one: its name goes too.
+            if (items.getOrNull(i - 1) is String && items.getOrNull(i) !is Entry && (i < items.size || ended)) items.removeAt(i - 1)
+            changed(if (q.isEmpty()) "还没有记录" else "没有找到")
+            if (items.size < 20) more()
+        }
+
+        private fun label(t: Long) = when (day(t)) { today -> "今天"; today - DAY -> "昨天"; else -> fmt.format(java.util.Date(t)) }
+
+        override fun getCount() = items.size
+        override fun getItem(i: Int): Any = items[i]
+        override fun getItemId(i: Int) = i.toLong()
+        override fun getViewTypeCount() = 2
+        override fun getItemViewType(i: Int) = if (items[i] is Entry) 0 else 1
+        override fun areAllItemsEnabled() = false
+        override fun isEnabled(i: Int) = items[i] is Entry
+
+        override fun getView(i: Int, old: View?, parent: ViewGroup): View {
+            val it = items[i]
+            if (it !is Entry) return ((old as? TextView) ?: Ui.text(a, "", 12f, Ui.MUTED, bold = true).apply {
+                setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 4))
+                layoutParams = AbsListView.LayoutParams(-1, -2)
+            }).apply { text = it as String }
+            val row = (old?.tag as? Row) ?: Row(a, { e -> s.close(); open(e.url) }, ::gone)
+            row.show(it, time.format(java.util.Date(it.at)))
+            return row.view
+        }
+    }
+
+    /** One page: its icon (kept ones only: a letter else), title, address and time; a tap: [tap]; swipe left: [remove]. */
+    private class Row(val a: Activity, val tap: (Entry) -> Unit, val remove: (Entry) -> Unit) {
+        private var e: Entry? = null
+        private val letter = Ui.text(a, "", 13f, Ui.MUTED, bold = true).apply { gravity = Gravity.CENTER; background = Ui.round(a, Ui.CARD, 8) }
+        private val icon = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        private val name = Ui.text(a, "", 14f, Ui.FG).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        private val where = Ui.text(a, "", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val view = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isBaselineAligned = false
             background = Ui.ripple(a)
             setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0)
+            layoutParams = AbsListView.LayoutParams(-1, Ui.dp(a, 72))
         }
-        val host = Icons.host(e.url)
-        val bmp = Icons.peek(a, e.url)
-        r.addView(if (bmp != null) ImageView(a).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER }
-            else Ui.text(a, host.removePrefix("www.").take(1).uppercase(), 13f, Ui.MUTED, bold = true).apply { gravity = Gravity.CENTER; background = Ui.round(a, Ui.CARD, 8) },
-            LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(Ui.text(a, e.title.ifBlank { host }, 14f, Ui.FG).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        col.addView(Ui.text(a, at + "  " + e.url.substringAfter("://"), 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        r.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(a, 12) })
-        // Swipe left past a third of its width: it goes. A tap opens it.
-        val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop
-        var x0 = 0f; var y0 = 0f; var sliding = false
-        r.setOnTouchListener { v, ev ->
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { x0 = ev.rawX; y0 = ev.rawY; sliding = false; v.isPressed = true }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = ev.rawX - x0; val dy = ev.rawY - y0
-                    if (!sliding && dx < -slop && Math.abs(dx) > Math.abs(dy)) { sliding = true; v.isPressed = false; v.parent.requestDisallowInterceptTouchEvent(true) }
-                    if (!sliding && Math.abs(dy) > slop) v.isPressed = false
-                    if (sliding) { v.translationX = minOf(0f, dx); v.alpha = 1f + minOf(0f, dx) / v.width }
+
+        fun show(e: Entry, at: String) {
+            this.e = e
+            val host = Icons.host(e.url)
+            val bmp = Icons.peek(a, e.url)
+            icon.setImageBitmap(bmp)
+            icon.visibility = if (bmp != null) View.VISIBLE else View.GONE
+            letter.text = host.removePrefix("www.").take(1).uppercase()
+            letter.visibility = if (bmp != null) View.GONE else View.VISIBLE
+            name.text = e.title.ifBlank { host }
+            where.text = at + "  " + e.url.substringAfter("://")
+            view.translationX = 0f
+            view.alpha = 1f
+        }
+
+        init {
+            view.tag = this
+            view.addView(icon, LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
+            view.addView(letter, LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
+            val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(name)
+            col.addView(where)
+            view.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(a, 12) })
+            // Swipe left past a third of its width: it goes. A tap opens it. While it moves, the list
+            // does not reuse it for another page (transient state).
+            val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop
+            var x0 = 0f; var y0 = 0f; var sliding = false
+            fun back(v: View) = v.animate().translationX(0f).alpha(1f).setDuration(150).withEndAction { v.setHasTransientState(false) }.start()
+            view.setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { x0 = ev.rawX; y0 = ev.rawY; sliding = false; v.isPressed = true }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - x0; val dy = ev.rawY - y0
+                        if (!sliding && dx < -slop && Math.abs(dx) > Math.abs(dy)) { sliding = true; v.isPressed = false; v.setHasTransientState(true); v.parent.requestDisallowInterceptTouchEvent(true) }
+                        if (!sliding && Math.abs(dy) > slop) v.isPressed = false
+                        if (sliding) { v.translationX = minOf(0f, dx); v.alpha = 1f + minOf(0f, dx) / v.width }
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        v.isPressed = false
+                        val e = e
+                        if (sliding) {
+                            if (e != null && -v.translationX > v.width / 3f) {
+                                v.animate().translationX(-v.width.toFloat()).alpha(0f).setDuration(150).withEndAction { v.setHasTransientState(false); remove(e) }.start()
+                            } else back(v)
+                        } else if (e != null && Math.abs(ev.rawX - x0) < slop && Math.abs(ev.rawY - y0) < slop) tap(e)
+                    }
+                    MotionEvent.ACTION_CANCEL -> { v.isPressed = false; if (sliding) back(v) }
                 }
-                MotionEvent.ACTION_UP -> {
-                    v.isPressed = false
-                    if (sliding) {
-                        if (-v.translationX > v.width / 3f) {
-                            v.animate().translationX(-v.width.toFloat()).alpha(0f).setDuration(150).withEndAction { (v.parent as? LinearLayout)?.removeView(v); remove() }.start()
-                        } else v.animate().translationX(0f).alpha(1f).setDuration(150).start()
-                    } else if (Math.abs(ev.rawX - x0) < slop && Math.abs(ev.rawY - y0) < slop) tap()
-                }
-                MotionEvent.ACTION_CANCEL -> { v.isPressed = false; v.animate().translationX(0f).alpha(1f).setDuration(150).start() }
+                true
             }
-            true
         }
-        return r
     }
 }

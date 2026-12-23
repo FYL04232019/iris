@@ -196,6 +196,8 @@ class BrowserActivity : Activity() {
     private val forwardable = java.util.WeakHashMap<GeckoSession, Boolean>()
     private val urls get() = Tabs.urls
     private val titles get() = Tabs.titles
+    /** The title the page now loaded has given itself (none yet: not here), for the addresses it then changes to. */
+    private val named = java.util.WeakHashMap<GeckoSession, String>()
     private val watched = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
 
     private fun paintTools() {
@@ -636,14 +638,25 @@ class BrowserActivity : Activity() {
             override fun onPageStart(session: GeckoSession, url: String) {
                 Diag.iris(session, "页面开始加载", url)
                 urls[session] = url
-                History.visit(this@BrowserActivity, url)
+                named.remove(session)
                 loading[session] = true
                 if (session === shown) runOnUiThread { showAddress(); paintGo(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) else applyMode(session) }
             }
         }
+        // Each page gone to, the page changing its own address (pushState, #) included. As Firefox for
+        // Android: not frames, not error pages (4xx, most 5xx); an address that sent on to another is kept out of the list.
+        t.historyDelegate = object : GeckoSession.HistoryDelegate {
+            override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): org.mozilla.geckoview.GeckoResult<Boolean>? {
+                val top = flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL != 0
+                val error = flags and GeckoSession.HistoryDelegate.VISIT_UNRECOVERABLE_ERROR != 0
+                val sentOn = flags and (GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE or GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE_PERMANENT) != 0
+                if (top && !error) History.visit(this@BrowserActivity, url, if (sentOn) "" else named[session].orEmpty(), sentOn)
+                return org.mozilla.geckoview.GeckoResult.fromValue(false)
+            }
+        }
         t.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
-                if (title != null) { titles[session] = title; History.title(this@BrowserActivity, urls[session].orEmpty(), title) }
+                if (title != null) { titles[session] = title; named[session] = title; History.title(this@BrowserActivity, urls[session].orEmpty(), title) }
             }
             // window.close() (a login window done): the tab goes, the one that opened it comes back.
             // First painted: 取色 looks (only when this page's plan uses it).

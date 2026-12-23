@@ -19,6 +19,7 @@ class SettingsActivity : Activity() {
     private lateinit var body: LinearLayout
     private lateinit var title: android.widget.TextView
     private var inData = false
+    private var dataAsk = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,7 +104,16 @@ class SettingsActivity : Activity() {
         inData = true
         title.text = "清除数据"
         body.removeAllViews()
-        val sites = History.hosts(c).map(::baseDomain).distinct()
+        // Filled once the sites are known: 全部网站 needs all of them.
+        val mine = ++dataAsk
+        History.hosts(c) { hosts ->
+            if (!inData || mine != dataAsk) return@hosts
+            if (hosts == null) body.addView(Ui.text(c, "读取失败", 13f, Ui.MUTED)) else data(hosts.map(::baseDomain).distinct())
+        }
+    }
+
+    private fun data(sites: List<String>) {
+        val c = this
         val search = EditText(c).apply {
             hint = "搜索网站"
             setSingleLine()

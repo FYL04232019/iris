@@ -286,19 +286,36 @@ class MainActivity : Activity() {
 
 
     private lateinit var hints: LinearLayout
+    private var asked: android.os.CancellationSignal? = null
+    private var found = emptyList<History.Entry>()
 
     /**
      * Under the search box: the sites whose name or address has [q] in it (all of them), then up to 3
-     * pages from history that are not among them. A site veiled by 隐私 is not offered.
+     * pages from history that are not among them. A site veiled by 隐私 is not offered. The history is
+     * looked up in the background: until it answers, the pages found before that still match stay.
      */
     private fun suggest(q: String) {
         val c = this
-        hints.removeAllViews()
+        asked?.cancel()
         val k = q.trim().lowercase()
-        if (k.isEmpty()) { hints.visibility = View.GONE; return }
+        if (k.isEmpty()) { found = emptyList(); hints.removeAllViews(); hints.visibility = View.GONE; return }
         val sites = Nav.sites.filter { (it.title.lowercase().contains(k) || it.url.lowercase().contains(k)) && !Look.hidesSite(c, it) }
         val known = sites.map { it.url }.toSet()
-        val pages = if (Look.veil(c) == Look.VEIL_ALL) emptyList() else History.find(c, k, 3 + known.size).filter { it.url !in known }.take(3)
+        if (Look.veil(c) == Look.VEIL_ALL) { found = emptyList(); offer(sites); return }
+        found = found.filter { it.url !in known && (it.url.lowercase().contains(k) || it.title.lowercase().contains(k)) }
+        offer(sites)
+        val stop = android.os.CancellationSignal()
+        asked = stop
+        History.find(c, k, 3 + known.size, stop) { got ->
+            val now = got.filter { it.url !in known }.take(3)
+            if (now.map { it.url to it.title } != found.map { it.url to it.title }) { found = now; offer(sites) }
+        }
+    }
+
+    /** The suggestions: [sites], then the pages [found]. */
+    private fun offer(sites: List<Site>) {
+        val c = this
+        hints.removeAllViews()
         fun row(icon: Int, title: String, url: String, open: () -> Unit) {
             val r = LinearLayout(c).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -314,7 +331,7 @@ class MainActivity : Activity() {
             hints.addView(r, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
         }
         sites.forEach { st -> row(R.drawable.ic_star_on, st.title, st.url) { go(st.url, st.app) } }
-        pages.forEach { p -> row(R.drawable.ic_history, p.title, p.url) { go(p.url) } }
+        found.forEach { p -> row(R.drawable.ic_history, p.title, p.url) { go(p.url) } }
         hints.visibility = if (hints.childCount == 0) View.GONE else View.VISIBLE
     }
 
