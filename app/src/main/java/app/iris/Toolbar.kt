@@ -117,10 +117,11 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
 
     /**
      * 手势条: where the toolbar is swiped up from, a short grey line (64 × 4) in the middle, 8 above the
-     * gesture bar. There while the toolbar is down (not over the keyboard). It takes no touches.
+     * gesture bar. Shown for a moment ([flash]), never with the toolbar or the keyboard up. It takes no touches.
      */
     private val grip = View(a).apply {
         background = Ui.round(a, 0x80808892.toInt(), 2)
+        alpha = 0f
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
@@ -451,7 +452,21 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         // Reading: the capsule floats over the page (no room made for it).
         val sp = if (shown && !imeUp && !reading) h + gap else 0
         if (sp != space) { space = sp; onSpace?.invoke(sp) }
-        grip.animate().alpha(if (shown || imeUp) 0f else 1f).setDuration(160).start()
+        if (shown || imeUp) { grip.animate().cancel(); grip.alpha = 0f }
+    }
+
+    /**
+     * 手势条 for a moment: in 0.2 s, there 2.5 s, out 0.6 s. On a tab's first showing, on coming to the
+     * home page, and once the toolbar goes down; gone at once when the toolbar or the keyboard comes up.
+     */
+    fun flash() {
+        grip.post {
+            if (shown || imeUp) return@post
+            grip.animate().cancel()
+            grip.animate().alpha(1f).setStartDelay(0).setDuration(200).withEndAction {
+                grip.animate().alpha(0f).setStartDelay(2500).setDuration(600).start()
+            }.start()
+        }
     }
 
     fun show() {
@@ -465,6 +480,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         shown = false; up = false
         view.animate().translationY(full()).setDuration(160).start()
         tell()
+        flash()
     }
 
     /** Up or down as the app's toolbar is (one for every screen): on coming back to a screen. */

@@ -185,7 +185,7 @@ class MainActivity : Activity() {
         if (dialView() != null) return
         val look = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(0, look)
-        val dial = DialView(this) { window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look) }
+        val dial = DialView(this) { window.insetsController?.setSystemBarsAppearance(if (busy) 0 else look, look); toolbar.flash() }
         dial.strip = slide
         dial.stripHeight = toolbar.stripHeight
         decor.addView(dial, FrameLayout.LayoutParams(-1, -1))
@@ -202,6 +202,7 @@ class MainActivity : Activity() {
         render()
         paintTabs()
         toolbar.sync()
+        if (dialView() == null) toolbar.flash() // under 首屏: once it goes
         if (search.hasFocus()) outer.requestFocus()
     }
 

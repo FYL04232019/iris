@@ -183,8 +183,14 @@ class BrowserActivity : Activity() {
         view.releaseSession()
         view.setSession(s)
         keepGoing()
+        // Its first showing: 手势条 for a moment (once this screen is in front).
+        if (hinted.add(s)) { if (resumed) toolbar.flash() else hintDue = true }
         // (GeckoView hands the page's form fields to Android's autofill itself.)
     }
+
+    /** Tabs shown once already (手势条), and one waiting for this screen to be in front. */
+    private val hinted = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
+    private var hintDue = false
 
     private val backable = java.util.WeakHashMap<GeckoSession, Boolean>()
     private val forwardable = java.util.WeakHashMap<GeckoSession, Boolean>()
@@ -286,6 +292,7 @@ class BrowserActivity : Activity() {
         keepGoing()
         goingHome = false
         toolbar.sync()
+        if (hintDue) { hintDue = false; toolbar.flash() }
         Tabs.current?.let { if (!Tabs.isHome(it)) Tabs.atHome = false }
     }
 
