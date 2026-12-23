@@ -586,6 +586,7 @@ class BrowserActivity : Activity() {
         if (!watched.add(t)) return
         if (!urls.containsKey(t)) urls[t] = ""
         Translate.watch(t)
+        val visits = History.Watch({ url, sentOn -> History.visit(this, url, if (sentOn) "" else named[t].orEmpty(), sentOn) }, { text, url -> Diag.iris(t, text, url) })
         t.navigationDelegate = object : GeckoSession.NavigationDelegate {
             // A .user.js link: offered for installing instead of shown as text.
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
@@ -626,6 +627,7 @@ class BrowserActivity : Activity() {
                 if (url.isNullOrEmpty()) return
                 if (urls[session] != url) Diag.iris(session, "地址变了", url)
                 urls[session] = url
+                visits.location(url)
                 if (session === shown) runOnUiThread { showAddress() }
             }
         }
@@ -634,23 +636,23 @@ class BrowserActivity : Activity() {
                 loading[session] = false
                 if (session === shown) runOnUiThread { paintGo() }
                 Diag.iris(session, if (success) "页面加载完成" else "页面加载失败", urls[session].orEmpty(), if (success) "info" else "warn")
+                visits.stop(success)
             }
             override fun onPageStart(session: GeckoSession, url: String) {
                 Diag.iris(session, "页面开始加载", url)
                 urls[session] = url
                 named.remove(session)
+                visits.start(url)
                 loading[session] = true
                 if (session === shown) runOnUiThread { showAddress(); paintGo(); lastY = 0; moved = 0; if (!Tabs.isApp(session)) showBar(true) else applyMode(session) }
             }
         }
-        // Each page gone to, the page changing its own address (pushState, #) included. As Firefox for
-        // Android: not frames, not error pages (4xx, most 5xx); an address that sent on to another is kept out of the list.
+        // Each page gone to, the page changing its own address (pushState, #) included; not frames.
         t.historyDelegate = object : GeckoSession.HistoryDelegate {
             override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): org.mozilla.geckoview.GeckoResult<Boolean>? {
-                val top = flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL != 0
-                val error = flags and GeckoSession.HistoryDelegate.VISIT_UNRECOVERABLE_ERROR != 0
                 val sentOn = flags and (GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE or GeckoSession.HistoryDelegate.VISIT_REDIRECT_SOURCE_PERMANENT) != 0
-                if (top && !error) History.visit(this@BrowserActivity, url, if (sentOn) "" else named[session].orEmpty(), sentOn)
+                val error = flags and GeckoSession.HistoryDelegate.VISIT_UNRECOVERABLE_ERROR != 0
+                if (flags and GeckoSession.HistoryDelegate.VISIT_TOP_LEVEL != 0) visits.visited(url, sentOn, error)
                 return org.mozilla.geckoview.GeckoResult.fromValue(false)
             }
         }

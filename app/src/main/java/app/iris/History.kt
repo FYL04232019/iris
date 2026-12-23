@@ -114,6 +114,56 @@ object History {
     /** Worth keeping: web pages only (not Iris's own, not about:/data:/blob:). */
     private fun keeps(url: String) = url.startsWith("http://") || url.startsWith("https://")
 
+    private val address = Regex("^(https?://)(?:[^/?#]*@)?([^/?#:]*)", RegexOption.IGNORE_CASE)
+
+    /**
+     * An address in the one form it is kept in: GeckoView tells the same page's in two (the site's name
+     * in its own letters or as xn--…). A user name and password in it are left out.
+     */
+    fun plain(url: String): String {
+        val m = address.find(url) ?: return url
+        val host = m.groupValues[2].let { h -> if (h.all { it.code < 128 }) h else runCatching { java.net.IDN.toASCII(h) }.getOrDefault(h) }
+        return m.groupValues[1] + host + url.substring(m.range.last + 1)
+    }
+
+    /**
+     * What one tab opens, sorted into what is kept: each address GeckoView tells of, whatever the server
+     * answered; and, once a page has loaded, that page if GeckoView had not told of it (it never does for
+     * one a form's POST opened, nor on going back). Not: what did not open, and in the list, an address
+     * that only sent on. [keep]: an address, and whether hidden (see [Db]). [log]: what was done, for 诊断.
+     */
+    class Watch(private val keep: (String, Boolean) -> Unit, private val log: (String, String) -> Unit) {
+        private var loading: String? = null          // the load under way: the address it began with
+        private var at: String? = null               // the page it came to
+        private val told = HashSet<String>()         // kept since it began
+
+        fun start(url: String) { loading = url; at = null; told.clear() }
+
+        /** The tab is now at [url]. */
+        fun location(url: String) { if (loading != null) at = plain(url) }
+
+        /** GeckoView tells of a visit. [sentOn]: it only led to another address. [error]: the server answered with an error. */
+        fun visited(url: String, sentOn: Boolean, error: Boolean) {
+            if (!keeps(url)) return
+            val u = plain(url)
+            if (!sentOn) told += u
+            log(if (sentOn) "历史：没记进列表（转到了别的网址）" else if (error) "历史：记了（服务器返回出错状态）" else "历史：记了", u)
+            keep(u, sentOn)
+        }
+
+        fun stop(success: Boolean) {
+            val began = loading ?: return
+            loading = null
+            val u = at
+            if (!keeps(u ?: began) || u in told) return
+            when {
+                !success -> log("历史：没记（页面没打开或没加载完）", u ?: plain(began))
+                u == null -> log("历史：没记（没有换到新页面）", plain(began))
+                else -> { log("历史：补记（没收到访问通知）", u); keep(u, false) }
+            }
+        }
+    }
+
     /** [title]: the page's, when already known (else the one it had earlier today). [hidden]: see [Db]. */
     fun visit(c: Context, url: String, title: String, hidden: Boolean) {
         if (!keeps(url)) return
@@ -141,8 +191,9 @@ object History {
         }
     }
 
-    /** The page now at [url] is called [title]. */
-    fun title(c: Context, url: String, title: String) {
+    /** The page now at [at] is called [title]. */
+    fun title(c: Context, at: String, title: String) {
+        val url = plain(at)
         if (!keeps(url) || title.isBlank()) return
         write(c, "改标题") { db ->
             db.execSQL("UPDATE visits SET title=? WHERE id=(SELECT id FROM visits WHERE h=? AND url=? AND hidden=0 ORDER BY at DESC LIMIT 1) AND title<>?",
