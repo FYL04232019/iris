@@ -267,7 +267,13 @@ object History {
     /** The panel's list: a page at a time, the next one read before the end is reached. */
     private class Panel(val a: Activity, first: List<Entry>?, val open: (String) -> Unit) : BaseAdapter() {
         private val s = Sheet(a, "历史")
-        private val search = s.field("搜索", "")
+        // A search box, not a form's field: the same as the one in 设置 → 清除数据.
+        private val search = s.field("搜索", "").apply {
+            background = Ui.round(a, Ui.CARD, 28)
+            setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(Ico.of(a, R.drawable.ic_search, Ui.MUTED), null, null, null)
+            compoundDrawablePadding = Ui.dp(a, 12)
+        }
         private val none = Ui.text(a, "", 13f, Ui.MUTED).apply { gravity = Gravity.CENTER }
         private val list = ListView(a).apply { isVerticalScrollBarEnabled = false; divider = null; dividerHeight = 0; setSelector(android.R.color.transparent) }
         private val today = day(System.currentTimeMillis())
