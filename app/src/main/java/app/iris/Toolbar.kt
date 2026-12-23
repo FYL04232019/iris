@@ -115,6 +115,15 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         addView(pill, FrameLayout.LayoutParams(-1, h))
     }
 
+    /**
+     * 手势条: where the toolbar is swiped up from, a short grey line (64 × 4) in the middle, 8 above the
+     * gesture bar. There while the toolbar is down (not over the keyboard). It takes no touches.
+     */
+    private val grip = View(a).apply {
+        background = Ui.round(a, 0x80808892.toInt(), 2)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
     /** Its fill follows the home page's look (外观), so it is read again each time it comes up. */
     private fun paint() { pill.background = Ui.round(a, Look.field(a), 32) }
 
@@ -132,11 +141,15 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         paint()
         val root = a.window.decorView as ViewGroup
         val side = Ui.dp(a, 16)
+        // Under the toolbar, the cards and whatever opens later: they cover it.
+        root.addView(grip, FrameLayout.LayoutParams(Ui.dp(a, 64), Ui.dp(a, 4), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = Ui.dp(a, 8) })
         root.addView(view, FrameLayout.LayoutParams(-1, h + 2 * pad, Gravity.BOTTOM).apply { leftMargin = side - pad; rightMargin = side - pad; bottomMargin = gap - pad })
         view.setOnApplyWindowInsetsListener { v, insets ->
             val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
             (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = nav + gap - pad
             v.requestLayout()
+            (grip.layoutParams as FrameLayout.LayoutParams).bottomMargin = nav + Ui.dp(a, 8)
+            grip.requestLayout()
             if (!shown) v.translationY = full()
             val ime = insets.isVisible(android.view.WindowInsets.Type.ime())
             if (ime != imeUp) { imeUp = ime; tell() }
@@ -438,6 +451,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         // Reading: the capsule floats over the page (no room made for it).
         val sp = if (shown && !imeUp && !reading) h + gap else 0
         if (sp != space) { space = sp; onSpace?.invoke(sp) }
+        grip.animate().alpha(if (shown || imeUp) 0f else 1f).setDuration(160).start()
     }
 
     fun show() {
