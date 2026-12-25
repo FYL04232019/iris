@@ -1,6 +1,7 @@
 package app.iris
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -9,11 +10,15 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import org.mozilla.geckoview.StorageController.ClearFlags
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 设置: a page of its own (as 诊断). 网站数据: 清除缓存 (every site's cached images and files; no one is
  * signed out) and 清除数据 (a site's cookies and storage, or every site's), as Chrome and Firefox
  * do it. Scripts' values live in Iris's own extension and are never touched.
+ * 备份与恢复: the home page's sites and tags, to a file and back.
  */
 class SettingsActivity : Activity() {
     private lateinit var body: LinearLayout
@@ -24,6 +29,7 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val c = this
+        Nav.load(c)
         val root = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
         val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Ui.dp(c, 4), Ui.dp(c, 4), Ui.dp(c, 8), Ui.dp(c, 4)) }
         bar.addView(Ico.view(c, R.drawable.ic_back, Ui.FG, 24).apply { background = Ui.ripple(c); setOnClickListener { back() } },
@@ -96,7 +102,48 @@ class SettingsActivity : Activity() {
             }.show()
         }
         item(box, "清除数据", "Cookie 和网站存储", icon = R.drawable.ic_cookie, more = true) { data() }
+        label("备份与恢复", 14)
+        val nav = card()
+        item(nav, "导入导航", "从文件恢复站点和标签", icon = R.drawable.ic_import) { importNav() }
+        item(nav, "导出导航", "把站点和标签存成文件", icon = R.drawable.ic_export) { exportNav() }
     }
+
+    // Export / import: a JSON file the user picks (Android's own file picker). The home page draws itself again on coming back to it.
+    private fun exportNav() {
+        val day = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
+        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/json").putExtra(Intent.EXTRA_TITLE, "iris-导航-$day.json"), EXPORT)
+    }
+
+    private fun importNav() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            EXPORT -> runCatching {
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Nav.toJson().toByteArray()) }
+            }.onSuccess { toast("已导出") }.onFailure { toast("导出失败：${it.message}") }
+            IMPORT -> {
+                val d = runCatching {
+                    Nav.parse(contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) })
+                }.getOrElse { toast("这不是 Iris 导出的导航文件"); return }
+                val tags = d.sites.flatMap { it.tags }.distinct().size
+                Sheet(this, "导入导航").apply {
+                    note("文件里有 ${d.sites.size} 个站点、$tags 个标签。合并：加上这里没有的站点；覆盖：换成文件里的。")
+                    buttons("取消" to { true }, "覆盖" to { Nav.replace(d); imported(); true }, "合并" to { Nav.merge(d); imported(); true })
+                }.show()
+            }
+        }
+    }
+
+    private fun imported() { Nav.save(this); toast("已导入") }
+
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
     /** 清除数据: 全部网站, then each site visited (from the history), with a search. */
     private fun data() {
@@ -184,6 +231,9 @@ class SettingsActivity : Activity() {
     }
 
     companion object {
+        const val EXPORT = 1
+        const val IMPORT = 2
+
         /** A site's data: cookies, storage (localStorage, IndexedDB…), signed-in sessions. */
         val SITE: Long = ClearFlags.COOKIES or ClearFlags.DOM_STORAGES or ClearFlags.AUTH_SESSIONS
 

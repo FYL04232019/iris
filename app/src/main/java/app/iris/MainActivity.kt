@@ -16,9 +16,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * The home page, Iris's navigation site: a search/address box, the apps, then the sites in blocks
@@ -961,10 +958,8 @@ class MainActivity : Activity() {
                 Sheet.Tile("历史", ic(R.drawable.ic_history)) { History.sheet(c) { u -> go(u, Nav.find(u)?.app == true) } },
                 // 隐私遮挡 (before a screenshot): filled while it is on.
                 Sheet.Tile("隐私", ic(R.drawable.ic_privacy), on = Look.veil(c) != Look.VEIL_OFF, onIcon = ic(R.drawable.ic_privacy_on)) { privacySheet() },
-                Sheet.Tile("插件", ic(R.drawable.ic_puzzle)) { Addons.manage(c) { u -> go(u) } },
-                Sheet.Tile("导入", ic(R.drawable.ic_import)) { importNav() },
-                Sheet.Tile("导出", ic(R.drawable.ic_export)) { exportNav() },
             ) + (if (Lab.on(c)) listOf(Sheet.Tile("诊断", ic(R.drawable.ic_bug)) { startActivity(Intent(c, DiagActivity::class.java)) }) else emptyList())
+              + Sheet.Tile("插件", ic(R.drawable.ic_puzzle)) { Addons.manage(c) { u -> go(u) } }
               + Sheet.Tile("设置", ic(R.drawable.ic_settings)) { startActivity(Intent(c, SettingsActivity::class.java)) }
               // 关于, always last: a dot on it when a new version is out.
               + Sheet.Tile("关于", ic(R.drawable.ic_info), dot = Update.hasNew(c)) { aboutSheet() })
@@ -1218,17 +1213,6 @@ class MainActivity : Activity() {
 
     private fun saved() { Nav.save(this); render() }
 
-    // Export / import: a JSON file the user picks (Android's own file picker).
-    private fun exportNav() {
-        val day = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
-        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/json").putExtra(Intent.EXTRA_TITLE, "iris-导航-$day.json"), EXPORT)
-    }
-
-    private fun importNav() {
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT)
-    }
-
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -1239,27 +1223,12 @@ class MainActivity : Activity() {
             SCRIPT -> runCatching {
                 contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
             }.onSuccess { ScriptInstall.fromText(this, it, null) }.onFailure { toast("读不了这个文件：${it.message}") }
-            EXPORT -> runCatching {
-                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Nav.toJson().toByteArray()) }
-            }.onSuccess { toast("已导出") }.onFailure { toast("导出失败：${it.message}") }
-            IMPORT -> {
-                val d = runCatching {
-                    Nav.parse(contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) })
-                }.getOrElse { toast("这不是 Iris 导出的导航文件"); return }
-                val tags = d.sites.flatMap { it.tags }.distinct().size
-                Sheet(this, "导入导航").apply {
-                    note("文件里有 ${d.sites.size} 个站点、$tags 个标签。合并：加上这里没有的站点；覆盖：换成文件里的。")
-                    buttons("取消" to { true }, "覆盖" to { Nav.replace(d); saved(); true }, "合并" to { Nav.merge(d); saved(); true })
-                }.show()
-            }
         }
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
     companion object {
-        const val EXPORT = 1
-        const val IMPORT = 2
         const val SCRIPT = 3
         const val PICTURE = 4
     }
