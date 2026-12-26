@@ -259,6 +259,7 @@ class MainActivity : Activity() {
         if (slide.back()) return
         // Narrowing: a level up; from the top one, every site again.
         path?.let { narrow(if (it.isEmpty()) null else it.dropLast(1)); return }
+        if (filter != null) { narrow(null); return }
         // On a new tab: back closes it (as on any tab at its start); its neighbour comes up.
         val t = homeTab()
         if (t != null) {
@@ -358,12 +359,25 @@ class MainActivity : Activity() {
     /** Narrowing tag by tag (tap a block's count): the tags picked so far, the top one first; null: not narrowing. */
     private var path: List<String>? = null
 
-    /** To [to] (null: every site again), from the page's top. */
-    private fun narrow(to: List<String>?) {
+    /** Where the page was when the sites were narrowed or filtered: back there once they all show again. */
+    private var before = 0
+
+    /** To the level [to], or only the sites with [tag], from the page's top; neither: every site again, where the page was. */
+    private fun narrow(to: List<String>?, tag: String? = null) {
+        if (path == null && filter == null) before = scroll.scrollY
         path = to
-        filter = null
+        filter = tag
         render()
-        if (to != null) scroll.scrollTo(0, 0)
+        if (to != null || tag != null) { scroll.scrollTo(0, 0); return }
+        // Once the sites are laid out again (the page is too short until then).
+        val y = before
+        scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                scroll.viewTreeObserver.removeOnPreDrawListener(this)
+                scroll.scrollTo(0, y)
+                return true
+            }
+        })
     }
 
     private fun render() {
@@ -403,7 +417,7 @@ class MainActivity : Activity() {
         if (only != null) {
             val parts = filterBar(listOf(only))
             parts[0].text = "$only  ✕"
-            parts[0].setOnClickListener { filter = null; render() }
+            parts[0].setOnClickListener { narrow(null) }
         }
         // Then the blocks: a row of tags as the heading (tap a tag: show only it; long press: the
         // block's sheet; drag: move the block), its sites under it. Untagged sites come first, bare.
@@ -412,7 +426,7 @@ class MainActivity : Activity() {
             if (sec.tags.isNotEmpty()) {
                 val (pill, parts) = Tags.pill(c, sec.tags)
                 parts.forEachIndexed { i, p ->
-                    p.setOnClickListener { path = null; filter = sec.tags[i]; render(); scroll.scrollTo(0, 0) }
+                    p.setOnClickListener { narrow(null, sec.tags[i]) }
                     if (Look.hidesTag(c, sec.tags[i])) Look.blur(p)
                 }
                 val head = FrameLayout(c).apply { addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)) }
@@ -444,15 +458,12 @@ class MainActivity : Activity() {
         drag?.let { d -> slots.firstOrNull { it.same(d.slot) }?.view?.alpha = 0.25f }
     }
 
-    /** The row 筛选 with [tags] after it, on the page; returns the tags' blocks. */
+    /** The filter's row on the page: [tags]; returns their blocks. */
     private fun filterBar(tags: List<String>): List<TextView> {
         val c = this
-        val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(Ui.text(c, "筛选", 13f, textMuted(), bold = true).apply { shade(this) })
         val (pill, parts) = Tags.pill(c, tags)
         parts.forEachIndexed { i, p -> if (Look.hidesTag(c, tags[i])) Look.blur(p) }
-        bar.addView(pill, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = Ui.dp(c, 8) })
-        list.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 20) })
+        list.addView(pill, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 20) })
         return parts
     }
 
