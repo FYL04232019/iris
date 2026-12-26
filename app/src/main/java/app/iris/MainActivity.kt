@@ -257,6 +257,8 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (grid.open) { grid.close(); return }
         if (slide.back()) return
+        // Narrowing: a level up; from the top one, every site again.
+        path?.let { narrow(if (it.isEmpty()) null else it.dropLast(1)); return }
         // On a new tab: back closes it (as on any tab at its start); its neighbour comes up.
         val t = homeTab()
         if (t != null) {
@@ -353,6 +355,16 @@ class MainActivity : Activity() {
 
     /** Showing only the sites with this tag (tap a tag; ✕ to show all again). */
     private var filter: String? = null
+    /** Narrowing tag by tag (tap a block's count): the tags picked so far, the top one first; null: not narrowing. */
+    private var path: List<String>? = null
+
+    /** To [to] (null: every site again), from the page's top. */
+    private fun narrow(to: List<String>?) {
+        path = to
+        filter = null
+        render()
+        if (to != null) scroll.scrollTo(0, 0)
+    }
 
     private fun render() {
         val c = this
@@ -371,34 +383,49 @@ class MainActivity : Activity() {
                 }
             }, Ui.dp(c, 16))
         }
+        val all = Nav.sections()
+        // Narrowing: a tag picked may be gone since (renamed, or off its last site): back to the level that is left.
+        while (!path.isNullOrEmpty() && Nav.under(path!!, all).isEmpty()) path = path!!.dropLast(1)
+        if (path != null && all.none { it.tags.isNotEmpty() }) path = null
+        val at = path
+        // The next level's tags, to pick from; at the last level: the tag picked, and ✕ to stop.
+        if (at != null) {
+            val next = Nav.below(at, all)
+            val shown = next.ifEmpty { at.takeLast(1) }
+            val parts = filterBar(shown)
+            parts.forEachIndexed { i, p ->
+                if (next.isEmpty()) p.text = "${shown[i]}  ✕"
+                p.setOnClickListener { narrow(if (next.isEmpty()) null else at + shown[i]) }
+            }
+        }
         // When filtering: which tag, and ✕ to stop.
         val only = filter?.takeIf { it in Nav.tags }.also { filter = it }
         if (only != null) {
-            val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
-            bar.addView(Ui.text(c, "筛选", 13f, textMuted(), bold = true).apply { shade(this) })
-            val (pill, parts) = Tags.pill(c, listOf(only))
+            val parts = filterBar(listOf(only))
             parts[0].text = "$only  ✕"
             parts[0].setOnClickListener { filter = null; render() }
-            if (Look.hidesTag(c, only)) Look.blur(parts[0])
-            bar.addView(pill, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = Ui.dp(c, 8) })
-            list.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 20) })
         }
         // Then the blocks: a row of tags as the heading (tap a tag: show only it; long press: the
         // block's sheet; drag: move the block), its sites under it. Untagged sites come first, bare.
         val cols = Look.columns(c)
-        Nav.sections().filter { only == null || only in it.tags }.forEach { sec ->
+        (if (at != null) Nav.under(at, all) else all.filter { only == null || only in it.tags }).forEach { sec ->
             if (sec.tags.isNotEmpty()) {
                 val (pill, parts) = Tags.pill(c, sec.tags)
                 parts.forEachIndexed { i, p ->
-                    p.setOnClickListener { filter = sec.tags[i]; render(); scroll.scrollTo(0, 0) }
+                    p.setOnClickListener { path = null; filter = sec.tags[i]; render(); scroll.scrollTo(0, 0) }
                     if (Look.hidesTag(c, sec.tags[i])) Look.blur(p)
                 }
                 val head = FrameLayout(c).apply { addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)) }
                 // How many sites the block has, at the row's end (its ring in the last tag's colour).
                 val (c1, c2) = Tags.colorsOf(sec.tags.last())
-                head.addView(View(c).apply { background = Tags.Count(c, sec.sites.size, c1, c2, light = !busy) },
-                    FrameLayout.LayoutParams(Ui.dp(c, 30), Ui.dp(c, 30), Gravity.END or Gravity.CENTER_VERTICAL))
-                hold(head, Slot(head, section = sec.key), parts) { sectionMenu(sec) }
+                // Tap it: narrow the sites tag by tag, from the top level; again: all of them. Wider than it looks, for the finger.
+                val count = View(c).apply {
+                    background = android.graphics.drawable.InsetDrawable(Tags.Count(c, sec.sites.size, c1, c2, light = !busy), Ui.dp(c, 18), Ui.dp(c, 2), 0, Ui.dp(c, 2))
+                    contentDescription = "筛选"
+                    setOnClickListener { narrow(if (path == null) emptyList() else null) }
+                }
+                head.addView(count, FrameLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 34), Gravity.END or Gravity.CENTER_VERTICAL))
+                hold(head, Slot(head, section = sec.key), parts + count) { sectionMenu(sec) }
                 head.clipChildren = false
                 list.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 27); bottomMargin = Ui.dp(c, 6) })
             } else if (Scripts.list.isNotEmpty()) list.addView(View(c), LinearLayout.LayoutParams(-1, Ui.dp(c, 12)))
@@ -415,6 +442,18 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-1, Ui.dp(c, 80)).apply { topMargin = Ui.dp(c, 24) })
         // While something is dragged, its place shows faintly where it now sits.
         drag?.let { d -> slots.firstOrNull { it.same(d.slot) }?.view?.alpha = 0.25f }
+    }
+
+    /** The row 筛选 with [tags] after it, on the page; returns the tags' blocks. */
+    private fun filterBar(tags: List<String>): List<TextView> {
+        val c = this
+        val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
+        bar.addView(Ui.text(c, "筛选", 13f, textMuted(), bold = true).apply { shade(this) })
+        val (pill, parts) = Tags.pill(c, tags)
+        parts.forEachIndexed { i, p -> if (Look.hidesTag(c, tags[i])) Look.blur(p) }
+        bar.addView(pill, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = Ui.dp(c, 8) })
+        list.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 20) })
+        return parts
     }
 
     private fun Slot.same(o: Slot) =
@@ -1206,7 +1245,7 @@ class MainActivity : Activity() {
 
     private fun addMenu() {
         Sheet(this, null).apply {
-            row("添加站点") { SiteEdit.open(this@MainActivity, "", "", listOfNotNull(filter)) { render() } }
+            row("添加站点") { SiteEdit.open(this@MainActivity, "", "", path ?: listOfNotNull(filter)) { render() } }
             row("安装应用") { ScriptInstall.open(this@MainActivity) { pickScript() } }
         }.show()
     }

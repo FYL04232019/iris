@@ -207,4 +207,12 @@ object Nav {
         o.clear(); o += keys
         return untagged + keys.mapNotNull { k -> auto.firstOrNull { it.key == k } }
     }
+
+    // ---- Narrowing, tag by tag: a block's tags in their order are its levels (PT, then 国内, then 通用) ----
+
+    /** The blocks whose tags begin with [path] (none picked yet: all of them). */
+    fun under(path: List<String>, from: List<Section> = sections()) = from.filter { it.tags.take(path.size) == path }
+
+    /** The tags one level below [path], in the blocks' order; empty: [path] is as far as it goes. */
+    fun below(path: List<String>, from: List<Section> = sections()) = under(path, from).mapNotNull { it.tags.getOrNull(path.size) }.distinct()
 }
