@@ -406,7 +406,7 @@ class MainActivity : Activity() {
         if (at != null) {
             val next = Nav.below(at, all)
             val shown = next.ifEmpty { at.takeLast(1) }
-            val parts = filterBar(shown)
+            val parts = filterBar(shown, Nav.under(at, all).sumOf { it.sites.size })
             parts.forEachIndexed { i, p ->
                 if (next.isEmpty()) p.text = "${shown[i]}  ✕"
                 p.setOnClickListener { narrow(if (next.isEmpty()) null else at + shown[i]) }
@@ -415,7 +415,7 @@ class MainActivity : Activity() {
         // When filtering: which tag, and ✕ to stop.
         val only = filter?.takeIf { it in Nav.tags }.also { filter = it }
         if (only != null) {
-            val parts = filterBar(listOf(only))
+            val parts = filterBar(listOf(only), Nav.sites.count { only in it.tags })
             parts[0].text = "$only  ✕"
             parts[0].setOnClickListener { narrow(null) }
         }
@@ -458,12 +458,24 @@ class MainActivity : Activity() {
         drag?.let { d -> slots.firstOrNull { it.same(d.slot) }?.view?.alpha = 0.25f }
     }
 
-    /** The filter's row on the page: [tags]; returns their blocks. */
-    private fun filterBar(tags: List<String>): List<TextView> {
+    /**
+     * The filter's row on the page: how many sites it leaves ([n]; tap: every site again), in the
+     * colour of the tag beside it as on the blocks, then [tags]; returns their blocks.
+     */
+    private fun filterBar(tags: List<String>, n: Int): List<TextView> {
         val c = this
         val (pill, parts) = Tags.pill(c, tags)
         parts.forEachIndexed { i, p -> if (Look.hidesTag(c, tags[i])) Look.blur(p) }
-        list.addView(pill, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 20) })
+        val bar = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; clipChildren = false }
+        val (c1, c2) = Tags.colorsOf(tags.first())
+        // 30 to see and 8 to the tags, all of it for the finger.
+        bar.addView(View(c).apply {
+            background = android.graphics.drawable.InsetDrawable(Tags.Count(c, n, c1, c2, light = !busy), 0, Ui.dp(c, 2), Ui.dp(c, 8), Ui.dp(c, 2))
+            contentDescription = "取消筛选"
+            setOnClickListener { narrow(null) }
+        }, LinearLayout.LayoutParams(Ui.dp(c, 38), Ui.dp(c, 34)))
+        bar.addView(pill, LinearLayout.LayoutParams(0, -2, 1f))
+        list.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 20) })
         return parts
     }
 
