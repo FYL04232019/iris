@@ -35,7 +35,7 @@ class Sheet(val a: Activity, title: String?) {
 
     // The sheet: dragged down (from anywhere on it), it follows the finger; let go past a third
     // of its height (or flung down) and it closes, else it goes back up.
-    val box = object : LinearLayout(a) {
+    private val panel = object : LinearLayout(a) {
         private var downY = 0f
         private var dragging = false
         private val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop
@@ -70,6 +70,12 @@ class Sheet(val a: Activity, title: String?) {
             return true
         }
 
+        /** Never higher than three quarters of the screen (the keyboard aside), nor up into the status bar: what does not fit scrolls. */
+        override fun onMeasure(w: Int, h: Int) {
+            val most = minOf(screen * 3 / 4 + ime, screen - bar - Ui.dp(a, 56))
+            super.onMeasure(w, MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST))
+        }
+
         /**
          * A list inside the sheet that can still scroll up takes the drag itself; a web page (an
          * add-on's panel) always does: GeckoView does not tell where its page is scrolled to.
@@ -90,22 +96,61 @@ class Sheet(val a: Activity, title: String?) {
         val r = Ui.dp(a, 16).toFloat()
         // As SiteFlow's light pages: a light grey-blue ground, white cards lifted on it.
         background = GradientDrawable().apply { setColor(Ui.SHEET); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
-        setPadding(Ui.dp(a, 16), Ui.dp(a, 8), Ui.dp(a, 16), Ui.dp(a, 12))
+        setPadding(0, Ui.dp(a, 8), 0, 0)
         isClickable = true  // taps on the sheet stay on it
-        clipChildren = false
     }
+    private val screen get() = a.window.decorView.height
+    private var bar = 0   // the status bar
+    private var ime = 0
+
+    /** What the sheet holds, under its title and over its buttons: scrolls when it does not fit. */
+    val box = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0)
+        clipChildren = false
+        clipToPadding = false
+    }
+    private val scroll = android.widget.ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(box) }
+    /** Last of all, down to the sheet's bottom edge: its padding keeps its end above the navigation bar. */
+    private var last: View = box
+    private val titled = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false }
     private val base = Ui.dp(a, 12)
     private var closing: (() -> Unit)? = null
     private var open = false
 
     init {
         // Material 3's drag handle: the sheet can be pulled down.
-        box.addView(View(a).apply { background = Ui.round(a, Ui.LINE, 2) },
+        panel.addView(View(a).apply { background = Ui.round(a, Ui.LINE, 2) },
             LinearLayout.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = Ui.dp(a, 8) })
-        if (title != null) box.addView(Ui.text(a, title, 16f, bold = true).apply {
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
+        if (title != null) {
+            titled.addView(Ui.text(a, title, 16f, bold = true).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            panel.addView(titled, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dp(a, 16); rightMargin = Ui.dp(a, 16); bottomMargin = Ui.dp(a, 8) })
+        }
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f))
+    }
+
+    /** A text button at the title's right, for what is not the sheet's main thing (清除). */
+    fun action(label: String, go: () -> Unit) {
+        titled.addView(Ui.text(a, label, 14f, Ui.ACCENT, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0)
+            background = Ui.ripple(a)
+            setOnClickListener { close(); go() }
+        }, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)))
+        // Its words, not its touch area, end at the sheet's margin.
+        (titled.layoutParams as LinearLayout.LayoutParams).apply { rightMargin = Ui.dp(a, 4); topMargin = -Ui.dp(a, 4); bottomMargin = 0 }
+    }
+
+    /** [list] scrolls by itself (a ListView): it takes the rest of the sheet, what is in [box] stays above it. */
+    fun fill(list: View) {
+        scroll.removeView(box)
+        panel.removeView(scroll)
+        panel.addView(box, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(list, LinearLayout.LayoutParams(-1, -2, 1f))
+        last = list
     }
 
     /** Called once when the sheet goes, however it goes (a button, a tap outside, back, pulled down). */
@@ -121,12 +166,13 @@ class Sheet(val a: Activity, title: String?) {
             if (e.actionMasked == android.view.MotionEvent.ACTION_UP) close()
             true
         }
-        layer.addView(box, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        layer.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         layer.setOnApplyWindowInsetsListener { _, insets ->
-            val ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+            ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+            bar = insets.getInsets(android.view.WindowInsets.Type.statusBars()).top
             imeShown = ime > 0
             val b = maxOf(insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom, ime)
-            box.setPadding(box.paddingLeft, box.paddingTop, box.paddingRight, base + b)
+            last.setPadding(last.paddingLeft, last.paddingTop, last.paddingRight, base + b)
             insets
         }
         (a.window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
@@ -137,21 +183,21 @@ class Sheet(val a: Activity, title: String?) {
 
     /** The sheet's height, before it is laid out too. */
     private fun fullHeight(): Float {
-        if (box.height > 0) return box.height.toFloat()
+        if (panel.height > 0) return panel.height.toFloat()
         val w = a.window.decorView.width
-        box.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        return box.measuredHeight.toFloat()
+        panel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        return panel.measuredHeight.toFloat()
     }
 
     /** How far down from open the sheet is (0: open); the dim follows. */
     private fun setDrag(down: Float) {
         val h = fullHeight().coerceAtLeast(1f)
-        box.translationY = down.coerceIn(0f, h)
-        dim.alpha = (255 * (1f - box.translationY / h)).toInt().coerceIn(0, 255)
+        panel.translationY = down.coerceIn(0f, h)
+        dim.alpha = (255 * (1f - panel.translationY / h)).toInt().coerceIn(0, 255)
     }
 
     private fun settle(to: Float, then: (() -> Unit)? = null) {
-        val from = box.translationY
+        val from = panel.translationY
         android.animation.ValueAnimator.ofFloat(from, to).apply {
             duration = 180
             interpolator = android.view.animation.DecelerateInterpolator()
@@ -183,7 +229,7 @@ class Sheet(val a: Activity, title: String?) {
             val open = when {
                 vy < -still -> true
                 vy > still -> false
-                else -> fullHeight() - box.translationY >= Ui.dp(a, POP)
+                else -> fullHeight() - panel.translationY >= Ui.dp(a, POP)
             }
             if (open) settle(0f) else close()
         }
@@ -438,7 +484,9 @@ class Sheet(val a: Activity, title: String?) {
                 setOnClickListener { if (act()) close() }
             }, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)).apply { leftMargin = Ui.dp(a, 8) })
         }
-        box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 12) })
+        row.setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0)
+        panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 12) })
+        last = row
     }
 
     companion object {

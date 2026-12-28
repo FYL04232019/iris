@@ -288,13 +288,11 @@ object History {
         private var stop: CancellationSignal? = null   // the reading under way
 
         init {
-            val maxH = (a.resources.displayMetrics.heightPixels * 0.6f).toInt()
-            s.box.addView(object : FrameLayout(a) {
-                override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
-            }.apply {
-                addView(list, FrameLayout.LayoutParams(-1, -2))
-                addView(none, FrameLayout.LayoutParams(-1, Ui.dp(a, 64)))
-            }, LinearLayout.LayoutParams(-1, -2))
+            none.minHeight = Ui.dp(a, 64)
+            s.box.addView(none, LinearLayout.LayoutParams(-1, -2))
+            list.setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0)
+            list.clipToPadding = false
+            s.fill(list)
             list.adapter = this
             put(first)
             list.setOnScrollListener(object : AbsListView.OnScrollListener {
@@ -309,10 +307,9 @@ object History {
                     if (now != q) { q = now; load(true) }
                 }
             })
-            if (items.isNotEmpty()) s.buttons("清除" to {
+            if (items.isNotEmpty()) s.action("清除") {
                 Sheet.ask(a, "清除历史", "全部历史记录都会删掉。", "清除") { clear(a) }
-                true
-            })
+            }
             s.onClose { stop?.cancel() }
             s.show()
         }
