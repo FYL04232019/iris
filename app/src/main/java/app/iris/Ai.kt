@@ -52,9 +52,11 @@ object Ai {
     private fun keepCustom(c: Context, l: List<Provider>) = prefs(c).edit().putString("custom",
         JSONArray().apply { l.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("base", it.base)) } }.toString()).apply()
 
+    fun newId() = "c" + java.util.UUID.randomUUID()
+
     /** A service of the user's, new or changed ([id]). */
     fun putCustom(c: Context, id: String?, name: String, base: String): Provider {
-        val p = Provider(id ?: ("c" + java.util.UUID.randomUUID()), name, base, true)
+        val p = Provider(id ?: newId(), name, base, true)
         val l = custom(c)
         keepCustom(c, if (l.any { it.id == p.id }) l.map { if (it.id == p.id) p else it } else l + p)
         return p
