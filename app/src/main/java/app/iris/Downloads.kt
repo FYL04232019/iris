@@ -261,6 +261,14 @@ object Downloads {
         val s = Sheet(a, "下载记录")
         if (all.isEmpty()) s.note("还没有下载过文件。")
         else s.note("点一条：位置、打开。清除只删记录，不动文件。")
+        // A long list scrolls instead of running off the screen (as Translate's list of languages).
+        val col = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val scroll = object : android.widget.ScrollView(a) {
+            override fun onMeasure(w: Int, h: Int) {
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec((a.resources.displayMetrics.heightPixels * 0.6f).toInt(), MeasureSpec.AT_MOST))
+            }
+        }
+        scroll.addView(col)
         all.forEach { item ->
             val isGone = item.uri in missing
             val c = card(a, item, isGone, meta(item))
@@ -268,8 +276,9 @@ object Downloads {
                 s.close()
                 if (isGone) { gone(a, item); sheet(a) } else itemSheet(a, item) { sheet(a) }
             }
-            s.box.addView(c, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
+            col.addView(c, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
         }
+        if (all.isNotEmpty()) s.box.addView(scroll, android.widget.LinearLayout.LayoutParams(-1, -2))
         if (missing.isNotEmpty()) s.buttons("清除" to {
             forget(a, all.filter { it.uri in missing })
             Toast.makeText(a, "已清除 ${missing.size} 条已不在的记录", Toast.LENGTH_SHORT).show()
