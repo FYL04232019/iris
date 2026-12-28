@@ -219,35 +219,29 @@ object Addons {
     /** The list: each on or off; tapped, its sheet. [open]: a page in a tab (the store, its 设置). */
     fun manage(a: Activity, open: (String) -> Unit) {
         val sh = Sheet(a, "插件")
-        val rows = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        sh.box.addView(rows)
+        val rows = Rows(a)
+        sh.box.addView(rows, LinearLayout.LayoutParams(-1, -2))
         fun fill() {
             rows.removeAllViews()
             if (list.isEmpty()) rows.addView(Ui.text(a, "还没有插件", 13f, Ui.MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
-            list.values.forEach { e -> rows.addView(row(a, e, { sh.close(); detail(a, e, open) }) { on ->
+            list.values.forEach { e -> row(rows, a, e, { sh.close(); detail(a, e, open) }) { on ->
                 (if (on) ctl().enable(e, WebExtensionController.EnableSource.USER) else ctl().disable(e, WebExtensionController.EnableSource.USER)).accept({ refresh() }, { refresh() })
-            }, LinearLayout.LayoutParams(-1, Ui.dp(a, 56))) }
+            } }
         }
         fill()
         refresh { a.runOnUiThread { fill() } }
-        sh.divider()
         sh.row("从商店添加") { open(STORE) }
         sh.show()
     }
 
-    private fun row(a: Activity, e: WebExtension, tap: () -> Unit, flip: (Boolean) -> Unit): View {
-        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = Ui.ripple(a); setPadding(Ui.dp(a, 6), 0, Ui.dp(a, 6), 0); setOnClickListener { tap() } }
+    private fun row(rows: Rows, a: Activity, e: WebExtension, tap: () -> Unit, flip: (Boolean) -> Unit) {
         val img = ImageView(a).apply { setImageDrawable(a.getDrawable(R.drawable.ic_puzzle)?.mutate()?.apply { setTint(Ui.MUTED) }) }
+        img.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 40), Ui.dp(a, 40))
         icon(e, Ui.dp(a, 40)) { img.setImageBitmap(it) }
-        r.addView(img, LinearLayout.LayoutParams(Ui.dp(a, 40), Ui.dp(a, 40)).apply { rightMargin = Ui.dp(a, 12) })
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(Ui.text(a, e.metaData.name ?: e.id, 15f, Ui.FG).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-        col.addView(Ui.text(a, e.metaData.version, 12f, Ui.MUTED))
-        r.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         val sw = Sheet.Toggle(a, e.metaData.enabled)
+        sw.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 52), Ui.dp(a, 32))
+        rows.item(e.metaData.name ?: e.id, e.metaData.version, img, sw) { tap() }
         sw.setOnClickListener { sw.set(!sw.on); flip(sw.on) }
-        r.addView(sw, LinearLayout.LayoutParams(Ui.dp(a, 52), Ui.dp(a, 32)))
-        return r
     }
 
     private fun detail(a: Activity, e: WebExtension, open: (String) -> Unit) {

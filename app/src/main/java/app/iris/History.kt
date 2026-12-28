@@ -274,7 +274,7 @@ object History {
             compoundDrawablePadding = Ui.dp(a, 12)
         }
         private val none = Ui.text(a, "", 13f, Ui.MUTED).apply { gravity = Gravity.CENTER }
-        private val list = ListView(a).apply { isVerticalScrollBarEnabled = false; divider = null; dividerHeight = 0; setSelector(android.R.color.transparent) }
+        private val list = ListView(a).apply { isVerticalScrollBarEnabled = false; divider = android.graphics.drawable.ColorDrawable(0); dividerHeight = Ui.dp(a, 2); setSelector(android.R.color.transparent) }
         private val today = day(System.currentTimeMillis())
         private val fmt = java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA)
         private val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA)
@@ -377,6 +377,7 @@ object History {
             }).apply { text = it as String }
             val row = (old?.tag as? Row) ?: Row(a, { e -> s.close(); open(e.url) }, ::gone)
             row.show(it, time.format(java.util.Date(it.at)))
+            row.ends(items.getOrNull(i - 1) !is Entry, items.getOrNull(i + 1) !is Entry)
             return row.view
         }
     }
@@ -384,7 +385,7 @@ object History {
     /** One page: its icon (kept ones only: a letter else), title, address and time; a tap: [tap]; swipe left: [remove]. */
     private class Row(val a: Activity, val tap: (Entry) -> Unit, val remove: (Entry) -> Unit) {
         private var e: Entry? = null
-        private val letter = Ui.text(a, "", 13f, Ui.MUTED, bold = true).apply { gravity = Gravity.CENTER; background = Ui.round(a, Ui.CARD, 8) }
+        private val letter = Ui.text(a, "", 13f, Ui.MUTED, bold = true).apply { gravity = Gravity.CENTER; background = Ui.round(a, Ui.FIELD, 8) }
         private val icon = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         private val name = Ui.text(a, "", 14f, Ui.FG).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         private val where = Ui.text(a, "", 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
@@ -392,9 +393,15 @@ object History {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isBaselineAligned = false
-            background = Ui.ripple(a)
-            setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0)
+            setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0)
             layoutParams = AbsListView.LayoutParams(-1, Ui.dp(a, 72))
+        }
+
+        private var shape = -1
+        /** Is it its day's first, its last? */
+        fun ends(first: Boolean, last: Boolean) {
+            val now = (if (first) 1 else 0) + (if (last) 2 else 0)
+            if (now != shape) { shape = now; view.background = Rows.block(a, first, last) }
         }
 
         fun show(e: Entry, at: String) {
@@ -418,7 +425,7 @@ object History {
             val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             col.addView(name)
             col.addView(where)
-            view.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(a, 12) })
+            view.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(a, 16) })
             // Swipe left past a third of its width: it goes. A tap opens it. While it moves, the list
             // does not reuse it for another page (transient state).
             val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop

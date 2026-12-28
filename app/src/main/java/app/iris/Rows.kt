@@ -27,10 +27,11 @@ class Rows(c: Context) : LinearLayout(c) {
     }
 
     /**
-     * [lead]: before the words, 24dp square. [trail]: at the end. [middle]: a long name is cut in its
-     * middle (a model's end tells it apart), not at its end.
+     * [lead]: before the words, 24dp square unless its own layoutParams say otherwise. [trail]: at the
+     * end. [middle]: a long name is cut in its middle (a model's end tells it apart), not at its end.
+     * [lines]: how many the name may take.
      */
-    fun item(name: String, sub: String? = null, lead: View? = null, trail: View? = null, danger: Boolean = false, middle: Boolean = false, go: (() -> Unit)? = null): View {
+    fun item(name: String, sub: String? = null, lead: View? = null, trail: View? = null, danger: Boolean = false, middle: Boolean = false, lines: Int = 1, go: (() -> Unit)? = null): View {
         val c = context
         val r = LinearLayout(c).apply {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false
@@ -39,12 +40,12 @@ class Rows(c: Context) : LinearLayout(c) {
             if (go != null) setOnClickListener { go() }
         }
         val s = Ui.dp(c, 24)
-        if (lead != null) r.addView(lead, LayoutParams(s, s).apply { rightMargin = Ui.dp(c, 16) })
+        if (lead != null) r.addView(lead, LayoutParams(lead.layoutParams?.width ?: s, lead.layoutParams?.height ?: s).apply { rightMargin = Ui.dp(c, 16) })
         val words = LinearLayout(c).apply { orientation = VERTICAL }
         fun line(t: String, size: Float, col: Int): TextView = Ui.text(c, t, size, col).apply {
             setSingleLine(); ellipsize = if (middle) TextUtils.TruncateAt.MIDDLE else TextUtils.TruncateAt.END
         }
-        words.addView(line(name, 15f, if (danger) Ui.DANGER else Ui.FG))
+        words.addView(line(name, 15f, if (danger) Ui.DANGER else Ui.FG).apply { if (lines > 1) { isSingleLine = false; maxLines = lines } })
         if (sub != null) words.addView(line(sub, 12f, Ui.MUTED))
         r.addView(words, LayoutParams(0, -2, 1f))
         // As wide as it says itself (its own layoutParams), else as its contents.
@@ -70,12 +71,8 @@ class Rows(c: Context) : LinearLayout(c) {
 
     private fun paint() {
         val seen = (0 until childCount).map { getChildAt(it) }.filter { it.visibility != View.GONE }
-        val big = Ui.dp(context, 24).toFloat(); val small = Ui.dp(context, 4).toFloat()
         seen.forEachIndexed { i, v ->
-            val t = if (i == 0) big else small
-            val b = if (i == seen.size - 1) big else small
-            val fill = GradientDrawable().apply { setColor(Ui.CARD); cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b) }
-            v.background = if (v.hasOnClickListeners()) RippleDrawable(ColorStateList.valueOf(0x1F000000), fill, null) else fill
+            v.background = block(context, i == 0, i == seen.size - 1, v.hasOnClickListeners())
             (v.layoutParams as LayoutParams).topMargin = if (i == 0) 0 else Ui.dp(context, 2)
         }
     }
@@ -98,9 +95,41 @@ class Rows(c: Context) : LinearLayout(c) {
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
+    /** Material 3's checkbox: 18dp, corners 2, in 24dp; ticked, filled with the accent colour, the tick white. */
+    class Check(c: Context, private val on: Boolean) : Drawable() {
+        private val k = c.resources.displayMetrics.density
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2 * k }
+        override fun getIntrinsicWidth() = (24 * k).toInt()
+        override fun getIntrinsicHeight() = (24 * k).toInt()
+        override fun draw(cv: Canvas) {
+            val x = bounds.exactCenterX(); val y = bounds.exactCenterY()
+            p.color = if (on) Ui.ACCENT else Ui.MUTED
+            p.style = if (on) Paint.Style.FILL else Paint.Style.STROKE
+            val r = (if (on) 9 else 8) * k
+            cv.drawRoundRect(x - r, y - r, x + r, y + r, 2 * k, 2 * k, p)
+            if (!on) return
+            p.color = Ui.CARD; p.style = Paint.Style.STROKE
+            cv.drawPath(android.graphics.Path().apply { moveTo(x - 5 * k, y); lineTo(x - 1.5f * k, y + 3.5f * k); lineTo(x + 5 * k, y - 3.5f * k) }, p)
+        }
+        override fun setAlpha(alpha: Int) { p.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) { p.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
     companion object {
+        /** One row's ground: a list that is not a [Rows] (a ListView) gives it to its rows itself. */
+        fun block(c: Context, first: Boolean, last: Boolean, taps: Boolean = true, color: Int = Ui.CARD): Drawable {
+            val t = Ui.dp(c, if (first) 24 else 4).toFloat(); val b = Ui.dp(c, if (last) 24 else 4).toFloat()
+            val fill = GradientDrawable().apply { setColor(color); cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b) }
+            return if (taps) RippleDrawable(ColorStateList.valueOf(0x1F000000), fill, null) else fill
+        }
         fun radio(c: Context, on: Boolean): View = View(c).apply {
             foreground = Radio(c, on)
+            layoutParams = LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24))
+        }
+        fun check(c: Context, on: Boolean): View = View(c).apply {
+            foreground = Check(c, on)
             layoutParams = LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24))
         }
         fun arrow(c: Context): View = Ico.view(c, R.drawable.ic_chevron_right, Ui.MUTED, 24).apply { layoutParams = LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)) }

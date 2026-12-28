@@ -95,7 +95,7 @@ class MainActivity : Activity() {
         top.addView(more, LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)).apply { leftMargin = Ui.dp(c, 8) })
         col.addView(top, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
         // What is typed, among the sites (收藏) and then the pages visited: under the box, as Edge's address bar.
-        hints = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; background = Ui.round(c, Ui.CARD, 16); visibility = View.GONE }
+        hints = Rows(c).apply { visibility = View.GONE }
         col.addView(hints, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 8) })
         list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
         col.clipChildren = false
@@ -286,7 +286,7 @@ class MainActivity : Activity() {
     }
 
 
-    private lateinit var hints: LinearLayout
+    private lateinit var hints: Rows
     private var asked: android.os.CancellationSignal? = null
     private var found = emptyList<History.Entry>()
 
@@ -317,20 +317,10 @@ class MainActivity : Activity() {
     private fun offer(sites: List<Site>) {
         val c = this
         hints.removeAllViews()
-        fun row(icon: Int, title: String, url: String, open: () -> Unit) {
-            val r = LinearLayout(c).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 16), 0)
-                background = Ui.ripple(c)
-                setOnClickListener { search.setText(""); search.clearFocus(); open() }
+        fun row(icon: Int, title: String, url: String, open: () -> Unit) =
+            hints.item(title.ifBlank { url }, url.removePrefix("https://").removePrefix("http://").trimEnd('/'), Ico.view(c, icon, Ui.MUTED, 24)) {
+                search.setText(""); search.clearFocus(); open()
             }
-            r.addView(Ico.view(c, icon, Ui.MUTED, 24), LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)).apply { rightMargin = Ui.dp(c, 16) })
-            val words = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-            words.addView(Ui.text(c, title.ifBlank { url }, 14f, Ui.FG).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-            words.addView(Ui.text(c, url.removePrefix("https://").removePrefix("http://").trimEnd('/'), 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-            r.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-            hints.addView(r, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
-        }
         sites.forEach { st -> row(R.drawable.ic_star_on, st.title, st.url) { go(st.url, st.app) } }
         found.forEach { p -> row(R.drawable.ic_history, p.title, p.url) { go(p.url) } }
         hints.visibility = if (hints.childCount == 0) View.GONE else View.VISIBLE

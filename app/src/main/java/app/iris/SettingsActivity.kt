@@ -56,38 +56,21 @@ class SettingsActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dp(this@SettingsActivity, 6); topMargin = Ui.dp(this@SettingsActivity, top); bottomMargin = Ui.dp(this@SettingsActivity, 6) })
     }
 
-    private fun card(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = Ui.round(this@SettingsActivity, Ui.CARD, 14)
-        clipToOutline = true
-    }.also { body.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+    private fun card(): Rows = Rows(this).also { body.addView(it, LinearLayout.LayoutParams(-1, -2)) }
 
     /** A list item: [icon] (or a site's own), its name, a line under it (if any), › when it leads on. */
-    private fun item(box: LinearLayout, name: String, sub: String? = null, icon: Int? = null, site: String? = null,
+    private fun item(box: Rows, name: String, sub: String? = null, icon: Int? = null, site: String? = null,
                      danger: Boolean = false, more: Boolean = false, go: () -> Unit) {
         val c = this
-        if (box.childCount > 0) box.addView(View(c).apply { setBackgroundColor(0xFFEEF0F4.toInt()) }, LinearLayout.LayoutParams(-1, 1))
-        val row = LinearLayout(c).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(c, 16), Ui.dp(c, 8), Ui.dp(c, 12), Ui.dp(c, 8))
-            background = Ui.ripple(c)
-            setOnClickListener { go() }
-        }
-        if (icon != null) row.addView(Ico.view(c, icon, Ui.MUTED, 24), LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)).apply { rightMargin = Ui.dp(c, 16) })
-        if (site != null) row.addView(android.widget.ImageView(c).apply {
+        val lead = if (icon != null) Ico.view(c, icon, Ui.MUTED, 24) else if (site != null) android.widget.ImageView(c).apply {
             val b = Icons.peek(c, "https://$site/")
             if (b != null) setImageBitmap(b) else setImageDrawable(Ico.of(c, R.drawable.ic_web, Ui.MUTED))
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, Ui.dp(c, 6).toFloat())
             }
             clipToOutline = true
-        }, LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)).apply { rightMargin = Ui.dp(c, 16) })
-        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(Ui.text(c, name, 15f, if (danger) Ui.DANGER else Ui.FG).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-        if (sub != null) col.addView(Ui.text(c, sub, 12f, Ui.MUTED))
-        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-        if (more) row.addView(Ico.view(c, R.drawable.ic_chevron_right, Ui.MUTED, 24), LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)))
-        box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(c, if (sub != null) 72 else 56)))
+        } else null
+        box.item(name, sub, lead, if (more) Rows.arrow(c) else null, danger, go = go)
     }
 
     private fun main() {

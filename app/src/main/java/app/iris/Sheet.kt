@@ -378,15 +378,21 @@ class Sheet(val a: Activity, title: String?) {
     /** Told after the sheet goes (the page menu: to show where it comes from). */
     var afterClose: (() -> Unit)? = null
 
-    /** A tappable row (44dp). [danger]: in red. */
-    fun row(label: String, danger: Boolean = false, onClick: () -> Unit): TextView {
-        val t = Ui.text(a, label, 15f, if (danger) Ui.DANGER else Ui.FG).apply {
-            setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0)
-            background = Ui.ripple(a)
-            setOnClickListener { close(); onClick() }
+    /** Rows one after another are one list ([Rows]); anything between them starts another. */
+    private var group: Rows? = null
+    private fun rows(): Rows {
+        val end = box.getChildAt(box.childCount - 1)
+        group?.let { if (it === end) return it }
+        val over = (end?.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin ?: Ui.dp(a, 8)
+        return Rows(a).also {
+            group = it
+            box.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = maxOf(0, Ui.dp(a, 8) - over); bottomMargin = Ui.dp(a, 8) })
         }
-        box.addView(t, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
-        return t
+    }
+
+    /** A tappable row (56dp). [danger]: in red. */
+    fun row(label: String, danger: Boolean = false, onClick: () -> Unit) {
+        rows().item(label, danger = danger, lines = 2) { close(); onClick() }
     }
 
     /**
@@ -472,16 +478,8 @@ class Sheet(val a: Activity, title: String?) {
     /** A row with a switch on its right (Material 3's, 52 × 32); the whole row toggles it. */
     fun toggle(label: String, on: Boolean, flip: (Boolean) -> Unit): Toggle {
         val sw = Toggle(a, on)
-        val row = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0)
-            background = Ui.ripple(a)
-            setOnClickListener { sw.set(!sw.on); flip(sw.on) }
-        }
-        row.addView(Ui.text(a, label, 15f, Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(sw, LinearLayout.LayoutParams(Ui.dp(a, 52), Ui.dp(a, 32)))
-        box.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
+        sw.layoutParams = LinearLayout.LayoutParams(Ui.dp(a, 52), Ui.dp(a, 32))
+        rows().item(label, trail = sw, lines = 2) { sw.set(!sw.on); flip(sw.on) }
         return sw
     }
 
