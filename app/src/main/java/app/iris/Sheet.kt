@@ -34,7 +34,7 @@ class Sheet(val a: Activity, title: String?) {
     private var imeShown = false
 
     // The sheet, as Material 3's: it opens at half the screen at most; what does not fit makes it
-    // pull up to the whole screen, and scrolls inside. Dragged down, it goes back to half, then away
+    // pull up nearly to the top, and scrolls inside. Dragged down, it goes back to half, then away
     // (let go past a third of its height, or flung down).
     private val panel: LinearLayout = object : LinearLayout(a) {
         private var lastY = 0f
@@ -74,7 +74,7 @@ class Sheet(val a: Activity, title: String?) {
                     when {
                         translationY > height / 3f || translationY > 0 && vy > 1500 -> close()
                         translationY > 0 -> settle(0f)
-                        pulled >= 0 -> grow(if (Math.abs(vy) > 1500) vy < 0 else height > (half() + screen) / 2)
+                        pulled >= 0 -> grow(if (Math.abs(vy) > 1500) vy < 0 else height > (half() + full()) / 2)
                     }
                 }
             }
@@ -84,24 +84,20 @@ class Sheet(val a: Activity, title: String?) {
         /** The finger moved [d] (down: more than 0): up, the sheet comes up, then grows; down, it goes back to half, then down. */
         private fun drag(d: Float) {
             if (d < 0 && translationY > 0) { setDrag((translationY + d).coerceAtLeast(0f)); return }
-            if (d < 0) { if (canGrow()) pull(minOf(screen, height - d.toInt())) }
+            if (d < 0) { if (canGrow()) pull(minOf(full(), height - d.toInt())) }
             else if (height > half()) pull(maxOf(half(), height - d.toInt()))
             else setDrag(translationY + d)
         }
 
-        /** No higher than half the screen, or than it was pulled up to; reaching into the status bar, its content starts under it. */
+        /** No higher than half the screen, or than it was pulled up to. */
         override fun onMeasure(w: Int, h: Int) {
-            val most = MeasureSpec.makeMeasureSpec(if (pulled >= 0) pulled else if (grown) screen else half(), MeasureSpec.AT_MOST)
-            val lp = handle.layoutParams as LayoutParams
-            lp.topMargin = 0
+            val most = MeasureSpec.makeMeasureSpec(if (pulled >= 0) pulled else if (grown) full() else half(), MeasureSpec.AT_MOST)
             super.onMeasure(w, most)
-            val under = measuredHeight - (screen - bar)
-            if (under > 0) { lp.topMargin = under; super.onMeasure(w, most) }
         }
 
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             super.onLayout(changed, l, t, r, b)
-            if (changed) post { whole(height >= screen) }
+            if (changed) post { whole(height >= full()) }
         }
 
         /**
@@ -129,15 +125,17 @@ class Sheet(val a: Activity, title: String?) {
     private val screen: Int get() = a.window.decorView.height
     private var bar = 0   // the status bar
     private var ime = 0
-    private var grown = false   // pulled up to the whole screen
+    private var grown = false   // pulled up all the way
     private var pulled = -1     // its height while a finger (or the way to one of the two) has it; -1: none
-    private fun half(): Int = minOf(screen / 2 + ime, screen)
-    private fun canGrow(): Boolean = panel.height < screen && (scroller.canScrollVertically(1) || scroller.canScrollVertically(-1))
+    /** Pulled up: Material 3's 72dp left over it (56dp in a window wider than 640dp), from the screen's top edge. */
+    private fun full(): Int = screen - maxOf(bar, Ui.dp(a, if (a.window.decorView.width > Ui.dp(a, 640)) 56 else 72))
+    private fun half(): Int = minOf(screen / 2 + ime, full())
+    private fun canGrow(): Boolean = panel.height < full() && (scroller.canScrollVertically(1) || scroller.canScrollVertically(-1))
     private fun pull(h: Int) { pulled = h; panel.requestLayout() }
 
-    /** To the whole screen ([up]) or back to half. */
+    /** All the way up ([up]) or back to half. */
     private fun grow(up: Boolean) {
-        android.animation.ValueAnimator.ofInt(panel.height, if (up) screen else half()).apply {
+        android.animation.ValueAnimator.ofInt(panel.height, if (up) full() else half()).apply {
             duration = 200
             interpolator = android.view.animation.DecelerateInterpolator()
             addUpdateListener { pull(it.animatedValue as Int) }
@@ -155,7 +153,7 @@ class Sheet(val a: Activity, title: String?) {
         setOnClickListener { if (grown) grow(false) else if (canGrow()) grow(true) }
     }
 
-    /** Over the whole screen, nothing outside it is left to tap: ✕ then, before the title. */
+    /** All the way up, it has a ✕ before its title. */
     private var shut: View? = null
     private fun whole(on: Boolean) {
         if (!on && shut == null) return
