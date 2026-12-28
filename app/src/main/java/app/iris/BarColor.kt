@@ -10,7 +10,6 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -258,14 +257,7 @@ object BarColor {
         val part = COLOUR
         val s = Sheet(a, "例外")
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = object : ScrollView(a) {
-            override fun onMeasure(w: Int, h: Int) {
-                val max = (a.resources.displayMetrics.heightPixels * 0.72f).toInt()
-                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST))
-            }
-        }
-        scroll.addView(body)
-        s.box.addView(scroll, LinearLayout.LayoutParams(-1, -2))
+        s.box.addView(body, LinearLayout.LayoutParams(-1, -2))
         lateinit var paint: () -> Unit
         paint = {
             body.removeAllViews()

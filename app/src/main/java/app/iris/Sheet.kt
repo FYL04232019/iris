@@ -47,7 +47,7 @@ class Sheet(val a: Activity, title: String?) {
                 android.view.MotionEvent.ACTION_DOWN -> { lastY = e.rawY; dragging = false }
                 android.view.MotionEvent.ACTION_MOVE -> if (!dragging) {
                     val d = e.rawY - lastY
-                    if (d > slop && !scrolledInside(e) || d < -slop && canGrow()) {
+                    if (d > slop && !scrolledInside(e) || d < -slop && canGrow() && !(web != null && over(web!!, e))) {
                         dragging = true
                         lastY = e.rawY
                         return true
@@ -106,14 +106,16 @@ class Sheet(val a: Activity, title: String?) {
          */
         private fun scrolledInside(e: android.view.MotionEvent): Boolean {
             fun find(v: View): Boolean {
-                if (v is org.mozilla.geckoview.GeckoView || v.canScrollVertically(-1)) {
-                    val r = android.graphics.Rect(); v.getGlobalVisibleRect(r)
-                    if (r.contains(e.rawX.toInt(), e.rawY.toInt())) return true
-                }
+                if ((v === web || v.canScrollVertically(-1)) && over(v, e)) return true
                 if (v is ViewGroup) for (k in 0 until v.childCount) if (find(v.getChildAt(k))) return true
                 return false
             }
             return find(this)
+        }
+
+        private fun over(v: View, e: android.view.MotionEvent): Boolean {
+            val r = android.graphics.Rect(); v.getGlobalVisibleRect(r)
+            return r.contains(e.rawX.toInt(), e.rawY.toInt())
         }
     }.apply {
         orientation = LinearLayout.VERTICAL
@@ -130,7 +132,7 @@ class Sheet(val a: Activity, title: String?) {
     /** Pulled up: Material 3's 72dp left over it (56dp in a window wider than 640dp), from the screen's top edge. */
     private fun full(): Int = screen - maxOf(bar, Ui.dp(a, if (a.window.decorView.width > Ui.dp(a, 640)) 56 else 72))
     private fun half(): Int = minOf(screen / 2 + ime, full())
-    private fun canGrow(): Boolean = panel.height < full() && (scroller.canScrollVertically(1) || scroller.canScrollVertically(-1))
+    private fun canGrow(): Boolean = panel.height < full() && (web != null || scroller.canScrollVertically(1) || scroller.canScrollVertically(-1))
     private fun pull(h: Int) { pulled = h; panel.requestLayout() }
 
     /** All the way up ([up]) or back to half. */
@@ -179,6 +181,7 @@ class Sheet(val a: Activity, title: String?) {
     /** Last of all, down to the sheet's bottom edge: its padding keeps its end above the navigation bar. */
     private var last: View = box
     private var scroller: View = scroll
+    private var web: View? = null
     private val titledAtHalf = title != null
     private val titled = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false }
     private val base = Ui.dp(a, 12)
@@ -218,6 +221,21 @@ class Sheet(val a: Activity, title: String?) {
         panel.addView(list, LinearLayout.LayoutParams(-1, -2, 1f))
         last = list
         scroller = list
+    }
+
+    /** A web page (an add-on's panel) as the whole of the sheet: it scrolls by itself, so the sheet is pulled up by its handle or title. */
+    fun page(v: View) {
+        panel.removeView(scroll)
+        panel.addView(v, LinearLayout.LayoutParams(-1, screen, 1f).apply { leftMargin = Ui.dp(a, 16); rightMargin = Ui.dp(a, 16) })
+        web = v
+        last = panel
+    }
+
+    /** [row] at the sheet's bottom, always in sight, whatever scrolls over it. */
+    fun bottom(row: View) {
+        row.setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0)
+        panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 12) })
+        last = row
     }
 
     /** Called once when the sheet goes, however it goes (a button, a tap outside, back, pulled down). */
@@ -552,9 +570,7 @@ class Sheet(val a: Activity, title: String?) {
                 setOnClickListener { if (act()) close() }
             }, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)).apply { leftMargin = Ui.dp(a, 8) })
         }
-        row.setPadding(Ui.dp(a, 16), 0, Ui.dp(a, 16), 0)
-        panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 12) })
-        last = row
+        bottom(row)
     }
 
     companion object {

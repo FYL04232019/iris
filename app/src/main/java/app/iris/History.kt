@@ -19,7 +19,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.BaseAdapter
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -346,7 +345,6 @@ object History {
         private fun changed(empty: String) {
             none.text = empty
             none.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-            list.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
             notifyDataSetChanged()
         }
 

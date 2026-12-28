@@ -186,7 +186,7 @@ object Addons {
             runCatching {
                 val sh = Sheet(a, name)
                 val v = GeckoView(a)
-                sh.box.addView(v, LinearLayout.LayoutParams(-1, (a.resources.displayMetrics.heightPixels * 0.55f).toInt()))
+                sh.page(v)
                 v.setSession(s)
                 sh.onClose { runCatching { v.releaseSession() }; runCatching { s.close() } }
                 sh.show()

@@ -137,7 +137,7 @@ object Translate {
         val buttons = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         buttons.addView(cancel, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)))
         buttons.addView(go, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)))
-        sh.box.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 8) })
+        sh.bottom(buttons)
 
         fun paint() {
             langLabel.text = "总是翻译 ${name(src)} 页面"
@@ -198,13 +198,7 @@ object Translate {
             if (on) row.addView(Ico.view(a, R.drawable.ic_check, Ui.ACCENT, 20), LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
             col.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
         }
-        val scroll = object : android.widget.ScrollView(a) {
-            override fun onMeasure(w: Int, h: Int) {
-                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec((a.resources.displayMetrics.heightPixels * 0.6f).toInt(), View.MeasureSpec.AT_MOST))
-            }
-        }
-        scroll.addView(col)
-        sh.box.addView(scroll, LinearLayout.LayoutParams(-1, -2))
+        sh.box.addView(col, LinearLayout.LayoutParams(-1, -2))
         sh.show()
     }
 }

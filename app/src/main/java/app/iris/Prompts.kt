@@ -84,14 +84,7 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
             }
         }
         add(prompt.choices, 0)
-        s.box.addView(android.widget.ScrollView(a).apply { addView(list) },
-            android.widget.LinearLayout.LayoutParams(-1, -2))
-        // A long list scrolls instead of running off the screen.
-        list.post {
-            val max = (a.resources.displayMetrics.heightPixels * 0.6).toInt()
-            val sv = list.parent as android.view.View
-            if (sv.height > max) sv.layoutParams = sv.layoutParams.apply { height = max }
-        }
+        s.box.addView(list, android.widget.LinearLayout.LayoutParams(-1, -2))
         if (multiple) s.buttons("取消" to { r.complete(prompt.dismiss()); true }, "确定" to { r.complete(prompt.confirm(chosen.toTypedArray())); true })
         s.onClose { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
         s.show()
