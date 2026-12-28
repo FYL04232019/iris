@@ -38,6 +38,7 @@ class Sheet(val a: Activity, title: String?) {
     // (let go past a third of its height, or flung down).
     private val panel: LinearLayout = object : LinearLayout(a) {
         private var lastY = 0f
+        private var from = 0   // its height when the drag began
         private var dragging = false
         private val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop
         private var tracker: android.view.VelocityTracker? = null
@@ -73,16 +74,27 @@ class Sheet(val a: Activity, title: String?) {
                     dragging = false
                     when {
                         translationY > height / 3f || translationY > 0 && vy > 1500 -> close()
-                        translationY > 0 -> settle(0f)
-                        pulled >= 0 -> grow(if (Math.abs(vy) > 1500) vy < 0 else height > (half() + full()) / 2)
+                        translationY > 0 -> { grown = false; pull(-1); settle(0f) }   // it was past half
+                        pulled >= 0 -> grow(up(vy))
                     }
                 }
             }
             return true
         }
 
+        /**
+         * Let go at [vy]: up (or back to half)? As Google's own sheet: 56dp from where the drag began is
+         * enough, or 125dp a second; and what already shows all it has (less than the whole way up) stays up.
+         */
+        private fun up(vy: Float): Boolean {
+            if (Math.abs(vy) > Ui.dp(a, 125)) return vy < 0
+            val far = Ui.dp(a, 56)
+            return if (grown) from - height < minOf(far, (from - half()) / 2) else !canGrow() || height - from >= far
+        }
+
         /** The finger moved [d] (down: more than 0): up, the sheet comes up, then grows; down, it goes back to half, then down. */
         private fun drag(d: Float) {
+            if (pulled < 0) from = height
             if (d < 0 && translationY > 0) { setDrag((translationY + d).coerceAtLeast(0f)); return }
             if (d < 0) { if (canGrow()) pull(minOf(full(), height - d.toInt())) }
             else if (height > half()) pull(maxOf(half(), height - d.toInt()))
