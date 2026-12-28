@@ -56,35 +56,34 @@ class Prompts(private val a: BrowserActivity) : PromptDelegate {
         val multiple = prompt.type == PromptDelegate.ChoicePrompt.Type.MULTIPLE
         val s = Sheet(a, prompt.title?.takeIf { it.isNotBlank() })
         val chosen = mutableSetOf<PromptDelegate.ChoicePrompt.Choice>()
-        val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        fun add(items: Array<PromptDelegate.ChoicePrompt.Choice>, indent: Int) {
+        // The rows between two headings are one list.
+        fun add(items: Array<PromptDelegate.ChoicePrompt.Choice>) {
+            var rows: Rows? = null
             items.forEach { ch ->
                 if (ch.separator) return@forEach
                 if (ch.items != null) {
-                    list.addView(Ui.text(a, ch.label, 12f, Ui.MUTED, bold = true), android.widget.LinearLayout.LayoutParams(-1, Ui.dp(a, 32)))
-                    add(ch.items!!, indent + 1)
+                    rows = null
+                    s.box.addView(Ui.text(a, ch.label, 12f, Ui.MUTED, bold = true), android.widget.LinearLayout.LayoutParams(-1, Ui.dp(a, 32)))
+                    add(ch.items!!)
                     return@forEach
                 }
                 if (ch.selected) chosen += ch
-                val t = Ui.text(a, (if (multiple) (if (ch.selected) "☑ " else "☐ ") else if (ch.selected) "● " else "○ ") + ch.label, 15f,
-                    if (ch.disabled) Ui.MUTED else Ui.FG).apply {
-                    setPadding(Ui.dp(a, 4 + 12 * indent), 0, Ui.dp(a, 4), 0)
-                    background = Ui.ripple(a)
-                }
-                if (!ch.disabled) t.setOnClickListener {
+                val mark = if (multiple) Rows.check(a, ch.selected) else Rows.radio(a, ch.selected)
+                val to = rows ?: Rows(a).also { rows = it; s.box.addView(it, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) }) }
+                val row = to.item(ch.label, trail = mark, lines = 4, go = if (ch.disabled) null else ({
                     if (multiple) {
                         if (!chosen.remove(ch)) chosen += ch
-                        t.text = (if (ch in chosen) "☑ " else "☐ ") + ch.label
+                        mark.foreground = Rows.Check(a, ch in chosen)
                     } else {
                         r.complete(prompt.confirm(ch))
                         s.close()
                     }
-                }
-                list.addView(t, android.widget.LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
+                }))
+                // Material 3's disabled: 38%, its words and its mark, not its ground.
+                if (ch.disabled) (row as android.view.ViewGroup).let { for (i in 0 until it.childCount) it.getChildAt(i).alpha = 0.38f }
             }
         }
-        add(prompt.choices, 0)
-        s.box.addView(list, android.widget.LinearLayout.LayoutParams(-1, -2))
+        add(prompt.choices)
         if (multiple) s.buttons("取消" to { r.complete(prompt.dismiss()); true }, "确定" to { r.complete(prompt.confirm(chosen.toTypedArray())); true })
         s.onClose { if (!prompt.isComplete) r.complete(prompt.dismiss()) }
         s.show()

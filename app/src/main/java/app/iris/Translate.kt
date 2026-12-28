@@ -129,9 +129,8 @@ object Translate {
         sh.box.addView(size, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 12) })
         // Always: this site; pages in this language. Set as they are (when translated) or on 翻译.
         val siteSw = sh.toggle("总是翻译这个站", siteRule(a, url) != null) { on -> if (done != null) setSiteRule(a, url, if (on) src.code to dst.code else null) }
-        lateinit var langLabel: TextView
         val langSw = sh.toggle("", langRule(a, src.code) != null) { on -> if (done != null) setLangRule(a, src.code, if (on) dst.code else null) }
-        langLabel = ((langSw.parent as LinearLayout).getChildAt(0) as TextView)
+        val langLabel = ((langSw.parent as LinearLayout).getChildAt(0) as LinearLayout).getChildAt(0) as TextView
         val go = Ui.text(a, "翻译", 15f, Ui.ACCENT, bold = true).apply { setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 4), 0); gravity = Gravity.CENTER }
         val cancel = Ui.text(a, "取消", 15f, Ui.MUTED).apply { setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0); gravity = Gravity.CENTER }
         val buttons = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
@@ -182,21 +181,12 @@ object Translate {
         sh.show()
     }
 
-    /** A list of languages; the chosen one ticked. */
+    /** A list of languages; the chosen one's circle filled. */
     private fun choose(a: Activity, title: String, list: List<TranslationsController.Language>, now: String, done: (TranslationsController.Language) -> Unit) {
         val sh = Sheet(a, title)
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        val col = Rows(a)
         list.sortedBy { if (it.code == now) 0 else 1 }.forEach { l ->
-            val on = l.code == now
-            val row = LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(Ui.dp(a, 10), 0, Ui.dp(a, 10), 0)
-                background = if (on) Ui.round(a, 0xFFE3F0F5.toInt(), 10) else Ui.ripple(a)
-                setOnClickListener { sh.close(); done(l) }
-            }
-            row.addView(Ui.text(a, name(l), 15f, if (on) Ui.ACCENT else Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
-            if (on) row.addView(Ico.view(a, R.drawable.ic_check, Ui.ACCENT, 20), LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)))
-            col.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(a, 56)))
+            col.item(name(l), trail = Rows.radio(a, l.code == now)) { sh.close(); done(l) }
         }
         sh.box.addView(col, LinearLayout.LayoutParams(-1, -2))
         sh.show()

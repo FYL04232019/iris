@@ -261,15 +261,19 @@ object Downloads {
         val s = Sheet(a, "下载记录")
         if (all.isEmpty()) s.note("还没有下载过文件。")
         else s.note("点一条：位置、打开。清除只删记录，不动文件。")
+        val rows = Rows(a)
         all.forEach { item ->
             val isGone = item.uri in missing
             val c = card(a, item, isGone, meta(item))
+            c.minimumHeight = Ui.dp(a, 72)
+            c.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12))
             c.setOnClickListener {
                 s.close()
                 if (isGone) { gone(a, item); sheet(a) } else itemSheet(a, item) { sheet(a) }
             }
-            s.box.addView(c, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
+            rows.addView(c, android.widget.LinearLayout.LayoutParams(-1, -2))
         }
+        s.box.addView(rows, android.widget.LinearLayout.LayoutParams(-1, -2))
         if (missing.isNotEmpty()) s.action("清除") {
             forget(a, all.filter { it.uri in missing })
             Toast.makeText(a, "已清除 ${missing.size} 条已不在的记录", Toast.LENGTH_SHORT).show()

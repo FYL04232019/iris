@@ -266,11 +266,11 @@ object BarColor {
                 val now = rules(a, part); setRules(a, part, idx.map { now[it.toInt()] }); paint()
             }
             rules.forEachIndexed { i, r ->
-                val (row, handle) = ruleRow(a, part, r,
+                val (row, handle) = ruleRow(a, part, r, i == 0, i == rules.size - 1,
                     edit = { edit(a, part, r) { saved -> val now = rules(a, part); now[i] = saved; setRules(a, part, now); paint() } },
                     delete = { val now = rules(a, part); now.removeAt(i); setRules(a, part, now); paint() })
                 row.tag = i.toString()
-                list.add(row, handle, Ui.dp(a, 56))
+                list.add(row, handle, Ui.dp(a, 56 + 2))
             }
             body.addView(list, LinearLayout.LayoutParams(-1, -2))
             val add = LinearLayout(a).apply {
@@ -291,18 +291,19 @@ object BarColor {
     }
 
     /** One exception: domain → way (a dot for 固定色). Tap: edit; swipe left: delete; the handle: drag. */
-    private fun ruleRow(a: Activity, part: Part, r: Rule, edit: () -> Unit, delete: () -> Unit): Pair<View, View> {
+    private fun ruleRow(a: Activity, part: Part, r: Rule, first: Boolean, last: Boolean, edit: () -> Unit, delete: () -> Unit): Pair<View, View> {
         val frame = FrameLayout(a)
         val red = FrameLayout(a).apply {
-            background = Ui.round(a, Ui.DANGER, 12)
+            background = Rows.block(a, first, last, taps = false, color = Ui.DANGER)
             addView(Ico.view(a, R.drawable.ic_delete, Color.WHITE, 24), FrameLayout.LayoutParams(Ui.dp(a, 56), -1, Gravity.END))
             visibility = View.INVISIBLE
         }
-        frame.addView(red, FrameLayout.LayoutParams(-1, -1).apply { topMargin = Ui.dp(a, 3); bottomMargin = Ui.dp(a, 3) })
+        // The 2dp under it: the slit to the next one.
+        frame.addView(red, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = Ui.dp(a, 2) })
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Ui.round(a, Ui.CARD, 12)
-            setPadding(0, 0, Ui.dp(a, 12), 0)
+            background = Rows.block(a, first, last)
+            setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 16), 0)
         }
         val handle = Ico.view(a, R.drawable.ic_drag, Ui.MUTED, 20)
         row.addView(handle, LinearLayout.LayoutParams(Ui.dp(a, 32), -1))
@@ -314,7 +315,7 @@ object BarColor {
             LinearLayout.LayoutParams(Ui.dp(a, 14), Ui.dp(a, 14)).apply { leftMargin = Ui.dp(a, 4); rightMargin = Ui.dp(a, 4) })
         val name = part.names[r.source]!!
         row.addView(Ui.text(a, name, 14f, Ui.ACCENT, bold = true))
-        frame.addView(row, FrameLayout.LayoutParams(-1, -1).apply { topMargin = Ui.dp(a, 3); bottomMargin = Ui.dp(a, 3) })
+        frame.addView(row, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = Ui.dp(a, 2) })
         // Swipe left to delete; a tap edits.
         val slop = ViewConfiguration.get(a).scaledTouchSlop
         var x0 = 0f; var y0 = 0f; var sliding = false

@@ -101,21 +101,12 @@ class DiagActivity : Activity() {
         head.addView(bar)
 
         // 记录 · 远程调试
-        val switches = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.round(c, Ui.CARD, 14)
-            setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 8), 0)
-        }
+        val switches = Rows(c)
         fun switch(label: String, on: Boolean, flip: (Boolean) -> Unit) {
             val sw = Sheet.Toggle(c, on)
-            val row = LinearLayout(c).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setOnClickListener { sw.set(!sw.on); flip(sw.on) }
-            }
-            row.addView(Ui.text(c, label, 14f, Ui.FG), LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(sw, LinearLayout.LayoutParams(Ui.dp(c, 52), Ui.dp(c, 32)))
+            sw.layoutParams = LinearLayout.LayoutParams(Ui.dp(c, 52), Ui.dp(c, 32))
+            switches.item(label, trail = sw, lines = 2) { sw.set(!sw.on); flip(sw.on) }
             sw.setOnClickListener { sw.set(!sw.on); flip(sw.on) }
-            switches.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(c, 56)))
         }
         switch("记录", Diag.on(c)) { Diag.setRec(c, it) }
         switch("远程调试（电脑 Firefox 的 about:debugging，USB 连接）", Diag.remote(c)) { Diag.setRemote(c, it) }
