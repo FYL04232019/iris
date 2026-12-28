@@ -70,12 +70,8 @@ class Rows(c: Context) : LinearLayout(c) {
 
     private fun paint() {
         val seen = (0 until childCount).map { getChildAt(it) }.filter { it.visibility != View.GONE }
-        val big = Ui.dp(context, 24).toFloat(); val small = Ui.dp(context, 4).toFloat()
         seen.forEachIndexed { i, v ->
-            val t = if (i == 0) big else small
-            val b = if (i == seen.size - 1) big else small
-            val fill = GradientDrawable().apply { setColor(Ui.CARD); cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b) }
-            v.background = if (v.hasOnClickListeners()) RippleDrawable(ColorStateList.valueOf(0x1F000000), fill, null) else fill
+            v.background = block(context, i == 0, i == seen.size - 1, v.hasOnClickListeners())
             (v.layoutParams as LayoutParams).topMargin = if (i == 0) 0 else Ui.dp(context, 2)
         }
     }
@@ -99,6 +95,12 @@ class Rows(c: Context) : LinearLayout(c) {
     }
 
     companion object {
+        /** One row's ground: a list that is not a [Rows] (a ListView) gives it to its rows itself. */
+        fun block(c: Context, first: Boolean, last: Boolean, taps: Boolean = true): Drawable {
+            val t = Ui.dp(c, if (first) 24 else 4).toFloat(); val b = Ui.dp(c, if (last) 24 else 4).toFloat()
+            val fill = GradientDrawable().apply { setColor(Ui.CARD); cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b) }
+            return if (taps) RippleDrawable(ColorStateList.valueOf(0x1F000000), fill, null) else fill
+        }
         fun radio(c: Context, on: Boolean): View = View(c).apply {
             foreground = Radio(c, on)
             layoutParams = LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24))
