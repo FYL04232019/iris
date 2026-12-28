@@ -278,6 +278,8 @@ object Downloads {
             }
             col.addView(c, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 8) })
         }
+        // The sheet lets its children draw past their edges; the list, scrolled, would cover the title and 清除.
+        s.box.clipChildren = true
         if (all.isNotEmpty()) s.box.addView(scroll, android.widget.LinearLayout.LayoutParams(-1, -2))
         if (missing.isNotEmpty()) s.buttons("清除" to {
             forget(a, all.filter { it.uri in missing })
