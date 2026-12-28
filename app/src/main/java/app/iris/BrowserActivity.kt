@@ -99,6 +99,7 @@ class BrowserActivity : Activity() {
             onNew = { newTab() },
             onTabs = { openGrid() },
             onMenu = { pageMenu()?.show() },
+            onAi = { ai() },
         )
         reader = Reader(this, toolbar) { s, m -> runCatching { ports[s]?.postMessage(m) } }
         // While the toolbar is up, the page still runs under it, told how much of its bottom is
@@ -449,6 +450,11 @@ class BrowserActivity : Activity() {
                             runOnUiThread { reader.onPage(t, st, p) }
                             return
                         }
+                        // AI: the page's words, asked for by [readPage].
+                        if (m.optString("kind") == "text") {
+                            runOnUiThread { reads.remove(m.optInt("id"))?.invoke(m) }
+                            return
+                        }
                         if (m.optString("kind") == "menu") {
                             val items = m.optJSONArray("items") ?: org.json.JSONArray()
                             menus[t] = (0 until items.length()).map { i ->
@@ -466,6 +472,41 @@ class BrowserActivity : Activity() {
                 runOnUiThread { tellPage(t) }
             }
         }, "iris")
+    }
+
+    // ---- AI ----
+
+    /** What was said about each tab's page; another page, another talk. */
+    private val talks = java.util.WeakHashMap<GeckoSession, Talk>()
+    private val reads = HashMap<Int, (org.json.JSONObject) -> Unit>()
+    private var lastRead = 0
+
+    private fun ai() {
+        val t = Tabs.current ?: return
+        val u = urls[t].orEmpty()
+        val old = talks[t]
+        val talk = if (old != null && Nav.same(old.url.orEmpty(), u)) old else { old?.stop(); Talk(u).also { talks[t] = it } }
+        val host = if (u.startsWith("http")) Icons.host(u) else null
+        val name = titles[t]?.takeIf { it.isNotBlank() } ?: host ?: "AI"
+        AiPanel(this, talk, name, host.takeIf { it != name }, { ok, bad -> readPage(t, u, ok, bad) }, { }).show()
+    }
+
+    /** The page's words now ([u]: the page they are asked of; it may have become another one). */
+    private fun readPage(t: GeckoSession, u: String, ok: (Talk.Page) -> Unit, bad: (String) -> Unit) {
+        val port = ports[t]
+        if (port == null) { bad("这个页面读不到文字"); return }
+        val id = ++lastRead
+        reads[id] = { m ->
+            val text = m.optString("text")
+            when {
+                !Nav.same(m.optString("url"), u) -> bad("网页已经换了，请关掉再打开")
+                text.isBlank() -> bad("这个页面没有文字")
+                else -> ok(Talk.Page(m.optString("title"), text, m.optBoolean("cut")))
+            }
+        }
+        if (runCatching { port.postMessage(org.json.JSONObject().put("text", id).put("max", Talk.MAX)) }.isFailure) { reads.remove(id); bad("这个页面读不到文字"); return }
+        // A page that does not answer (busy, or gone meanwhile).
+        main.postDelayed({ if (reads.remove(id) != null) bad("网页没有回应") }, 8000)
     }
 
     /** The page's menu (≡ on the toolbar), with the menu commands the page's scripts registered. */

@@ -63,11 +63,12 @@ class Glyph(color: Int) : Drawable() {
 
 /**
  * The bottom toolbar: ← → ＋ [tabs] ≡ in a floating capsule (44dp, as the home page's search box:
- * the same fill, 12 from the sides, 8 above the gesture bar), on the home page and on tabs alike.
+ * the same fill, 12 from the sides, 8 above the gesture bar), on the home page and on tabs alike;
+ * left of it, a round button of its own: AI.
  * It comes up with a swipe up from the bottom and goes only with a swipe down on it (or just above
  * it); up or down, it is so on every screen. While it is up, the screen makes room for it.
  */
-class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Unit, onNew: () -> Unit, onTabs: () -> Unit, onMenu: () -> Unit) {
+class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Unit, onNew: () -> Unit, onTabs: () -> Unit, onMenu: () -> Unit, onAi: () -> Unit) {
     private val tabs = Glyph(Ui.FG)
     private val backBtn: View
     private val forwardBtn: View
@@ -103,6 +104,21 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         isClickable = true
     }
 
+    /** AI, in a circle as high as the capsule, 8 left of it. */
+    private val ai: FrameLayout = FrameLayout(a).apply {
+        elevation = Ui.dp(a, 3).toFloat()
+        clipToOutline = true
+        addView(View(a).apply {
+            background = Ui.ripple(a)
+            foreground = Centered(Ico.of(a, R.drawable.ic_ai, Ui.FG), Ui.dp(a, 24))
+            contentDescription = "AI"
+            setOnClickListener { onAi() }
+        }, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    /** The capsule's place beside [ai]. */
+    private fun beside() = FrameLayout.LayoutParams(-1, h).apply { leftMargin = h + Ui.dp(a, 8) }
+
     /**
      * What sits in the screen (and moves): the capsule with room for its shadow. It has no height of
      * its own over the screen (no elevation), so a sheet or the tab list opened after it covers it,
@@ -112,7 +128,8 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         clipChildren = false
         clipToPadding = false
         setPadding(pad, pad, pad, pad)
-        addView(pill, FrameLayout.LayoutParams(-1, h))
+        addView(ai, FrameLayout.LayoutParams(h, h))
+        addView(pill, beside())
     }
 
     /**
@@ -126,7 +143,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
     }
 
     /** Its fill follows the home page's look (外观), so it is read again each time it comes up. */
-    private fun paint() { pill.background = Ui.round(a, Look.field(a), 32) }
+    private fun paint() { pill.background = Ui.round(a, Look.field(a), 32); ai.background = Ui.round(a, Look.field(a), 32) }
 
     init {
         fun button(d: Drawable, go: () -> Unit): View = View(a).apply {
@@ -210,6 +227,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         if (!reading) {
             reading = true
             tools.forEach { it.visibility = View.GONE }
+            ai.visibility = View.GONE
             reads.forEach { if (it.parent == null) pill.addView(it) }
             val kept = a.getSharedPreferences("reader", android.content.Context.MODE_PRIVATE)
             end = kept.getBoolean("end", false)
@@ -296,6 +314,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         reads.forEach { pill.removeView(it) }
         pill.foreground = null
         tools.forEach { it.visibility = View.VISIBLE }
+        ai.visibility = View.VISIBLE
         pill.setOnClickListener(null)
         pill.setOnLongClickListener(null); pill.setOnTouchListener(null)
         pill.isLongClickable = false
@@ -305,7 +324,7 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         if (shown) view.animate().translationY(0f).setDuration(160).start()
         tell()
         pill.setPadding(0, 0, 0, 0)
-        pill.layoutParams = FrameLayout.LayoutParams(-1, h)
+        pill.layoutParams = beside()
         paint()
     }
 
@@ -503,7 +522,8 @@ class BottomBar(private val a: Activity, onBack: () -> Unit, onForward: () -> Un
         if (!shown) return false
         val r = android.graphics.Rect()
         if (!pill.getGlobalVisibleRect(r)) return false
-        return e.rawX >= r.left && e.rawX <= r.right && e.rawY <= bottom && e.rawY >= bottom - openZone
+        val left = android.graphics.Rect().let { if (ai.getGlobalVisibleRect(it)) it.left else r.left }
+        return e.rawX >= left && e.rawX <= r.right && e.rawY <= bottom && e.rawY >= bottom - openZone
     }
 
     fun contains(e: MotionEvent): Boolean {

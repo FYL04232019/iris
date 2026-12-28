@@ -1,0 +1,203 @@
+package app.iris
+
+import android.app.Activity
+import android.graphics.Typeface
+import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.BulletSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/**
+ * AI (the round button left of the toolbar): a sheet, up all the way at once. On a web page it sums
+ * the page up and answers about it ([read] gives the page's words, only when something is asked); on
+ * the home page ([read] null) it finds a site among those kept, which [open] opens.
+ */
+class AiPanel(private val a: Activity, private val talk: Talk, title: String, host: String?,
+              private val read: (((Talk.Page) -> Unit, (String) -> Unit) -> Unit)?, private val open: (Site) -> Unit) {
+    private val sheet = Sheet(a, title).apply { tall = true; if (host != null) under(host) }
+    private val hint = if (read != null) "问这页" else "找收藏"
+    /** The last answer's words, while they grow. */
+    private var growing: TextView? = null
+
+    // ---- the box to write in: one line high; while it is written in, the model and 发送 under the words ----
+    private val sumUp = Ui.text(a, "总结这页", 14f, Ui.FG, bold = true).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(16), 0, dp(16), 0)
+        background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1F000000),
+            Ui.round(a, 0, 8).apply { setStroke(dp(1), Ui.LINE) }, Ui.round(a, Ui.CARD, 8))
+        setOnClickListener { ask("总结这页") }
+    }
+    private val input = EditText(a).apply {
+        hint = this@AiPanel.hint
+        textSize = 14f
+        setTextColor(Ui.FG)
+        background = null
+        gravity = Gravity.TOP
+        minHeight = dp(52)
+        includeFontPadding = false
+        maxLines = 6
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        setOnFocusChangeListener { _, _ -> post { spread() } }
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, st: Int, b: Int, n: Int) {}
+            override fun onTextChanged(t: CharSequence?, st: Int, b: Int, n: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) = spread()
+        })
+    }
+    private val model = Ui.text(a, "", 14f, Ui.FG).apply {
+        gravity = Gravity.CENTER
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        setPadding(dp(16), 0, dp(16), 0)
+        background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1F000000), Ui.round(a, TAG, 18), null)
+        setOnClickListener { pick() }
+    }
+    private val send = View(a).apply {
+        background = Ui.round(a, Ui.ACCENT, 18)
+        clipToOutline = true
+        setOnClickListener { if (talk.busy) talk.stop() else ask(input.text.toString().trim()) }
+    }
+    private val field = FrameLayout(a).apply {
+        background = Ui.round(a, Ui.CARD, 26)
+        elevation = dp(2).toFloat()
+        addView(input, FrameLayout.LayoutParams(-1, -2))
+        addView(model, FrameLayout.LayoutParams(-2, dp(36), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(12); bottomMargin = dp(8); rightMargin = dp(56) })
+        addView(send, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(8); bottomMargin = dp(8) })
+    }
+    /** The model's sheet is up: the box stays as it is. */
+    private var picking = false
+
+    private fun dp(v: Int) = Ui.dp(a, v)
+
+    private fun spread() {
+        val on = input.hasFocus() || input.text.isNotEmpty() || picking
+        model.visibility = if (on) View.VISIBLE else View.GONE
+        input.setPadding(dp(16), dp(16), dp(if (on) 16 else 52), dp(if (on) 4 else 16))
+        (input.layoutParams as FrameLayout.LayoutParams).bottomMargin = if (on) dp(44) else 0
+        input.requestLayout()
+    }
+
+    fun show() {
+        val foot = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false; clipToPadding = false
+            addView(sumUp, LinearLayout.LayoutParams(-2, dp(32)).apply { bottomMargin = dp(12) })
+            addView(field, LinearLayout.LayoutParams(-1, -2))
+        }
+        sheet.bottom(foot)
+        talk.onChange = { more -> if (more) grow() else paint() }
+        sheet.onClose { talk.onChange = null }
+        paint()
+        spread()
+        sheet.show()
+        sheet.toEnd()
+    }
+
+    private fun ask(words: String) {
+        if (words.isEmpty() || talk.busy) return
+        val (p, m) = Ai.using(a) ?: run { pick(); return }
+        input.setText("")
+        val c = a.applicationContext
+        if (read != null) talk.askPage(c, p, m, words, read) else talk.askSites(c, p, m, words)
+        sheet.toEnd()
+    }
+
+    private fun pick() {
+        picking = true
+        AiModels.pick(a) { picking = false; if (sheet.showing) { sheet.focus(); paint(); spread() } }
+    }
+
+    // ---- what was said ----
+
+    private fun grow() {
+        val follow = sheet.atEnd()
+        growing?.text = format(talk.items.lastOrNull()?.text.orEmpty())
+        if (follow) sheet.toEnd()
+    }
+
+    private fun paint() {
+        model.text = Ai.using(a)?.second ?: "选择模型"
+        send.foreground = Centered(Ico.of(a, if (talk.busy) R.drawable.ic_stop else R.drawable.ic_send, Ui.CARD), dp(20))
+        send.contentDescription = if (talk.busy) "停止" else "发送"
+        sumUp.visibility = if (read != null && talk.items.isEmpty()) View.VISIBLE else View.GONE
+        val follow = sheet.atEnd()
+        growing = null
+        val box = sheet.box
+        box.removeAllViews()
+        talk.items.forEach { i -> box.addView(view(i), place(i)) }
+        if (talk.busy && talk.items.lastOrNull()?.kind == Talk.Kind.ME) box.addView(bubble("…"), place(null))
+        if (follow || talk.busy) sheet.toEnd()
+    }
+
+    private fun place(i: Talk.Item?) = LinearLayout.LayoutParams(if (i?.kind == Talk.Kind.SITES) -1 else -2, -2).apply {
+        bottomMargin = dp(12)
+        gravity = if (i?.kind == Talk.Kind.ME) Gravity.END else Gravity.START
+        if (i?.kind == Talk.Kind.ME) leftMargin = dp(48)
+    }
+
+    private fun bubble(s: CharSequence) = Ui.text(a, "", 14f, Ui.FG).apply {
+        text = s
+        setLineSpacing(0f, 1.2f)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = Ui.round(a, Ui.CARD, 20)
+    }
+
+    private fun view(i: Talk.Item): View = when (i.kind) {
+        Talk.Kind.ME -> bubble(i.text).apply { setTextColor(Ui.CARD); background = Ui.round(a, Ui.ACCENT, 20); setPadding(dp(16), dp(10), dp(16), dp(10)) }
+        Talk.Kind.AI -> bubble(if (i.text.isEmpty()) "…" else format(i.text)).apply {
+            // Long press: part of it, to copy.
+            setTextIsSelectable(true)
+            if (i === talk.items.last()) growing = this
+        }
+        Talk.Kind.NOTE -> Ui.text(a, i.text, 12f, Ui.MUTED).apply { setPadding(dp(4), 0, dp(4), 0) }
+        Talk.Kind.SITES -> Rows(a).apply {
+            i.sites.forEach { s ->
+                val icon = ImageView(a).apply {
+                    val b = Icons.peek(a, s.url)
+                    if (b != null) setImageBitmap(b) else setImageDrawable(Ico.of(a, R.drawable.ic_web, Ui.MUTED))
+                    background = Ui.round(a, 0, 6); clipToOutline = true
+                }
+                item(s.title, s.tags.joinToString(" · ").ifEmpty { Icons.host(s.url) }, lead = icon) { sheet.close(); open(s) }
+            }
+        }
+    }
+
+    companion object {
+        private val TAG = 0xFFE3E8F7.toInt()
+
+        /** The little an answer is marked up with: headings, **bold**, `code` and lists. Links stay words. */
+        fun format(s: String): CharSequence {
+            val out = SpannableStringBuilder()
+            s.lines().forEachIndexed { n, raw ->
+                if (n > 0) out.append("\n")
+                val from = out.length
+                val head = Regex("^#{1,6}\\s+").find(raw)
+                val dot = Regex("^\\s*[-*•]\\s+").find(raw)
+                var rest = raw.substring((head ?: dot)?.value?.length ?: 0)
+                while (true) {
+                    val m = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`").find(rest) ?: break
+                    out.append(rest.substring(0, m.range.first))
+                    val at = out.length
+                    val bold = m.groupValues[1].isNotEmpty()
+                    out.append(if (bold) m.groupValues[1] else m.groupValues[2])
+                    out.setSpan(if (bold) StyleSpan(Typeface.BOLD) else TypefaceSpan("monospace"), at, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    rest = rest.substring(m.range.last + 1)
+                }
+                out.append(rest)
+                if (head != null) out.setSpan(StyleSpan(Typeface.BOLD), from, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (dot != null && out.length > from) out.setSpan(BulletSpan(24), from, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            return out
+        }
+    }
+}

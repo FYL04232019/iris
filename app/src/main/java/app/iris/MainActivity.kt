@@ -137,6 +137,7 @@ class MainActivity : Activity() {
             onNew = { newTab() },
             onTabs = { grid.show() },
             onMenu = { moreMenu() },
+            onAi = { AiPanel(this, talk, "AI", null, null) { go(it.url, it.app) }.show() },
         )
         // While the toolbar is up, + sits above it and the list can scroll clear of it.
         toolbar.onSpace = { space ->
@@ -347,6 +348,9 @@ class MainActivity : Activity() {
         if (t != null) { Tabs.fill(t, url, app); toTabs(); return }
         startActivity(Intent(this, BrowserActivity::class.java).putExtra("url", url).putExtra("app", app))
     }
+
+    /** AI: what was asked here, looking for a site. */
+    private val talk = Talk(null)
 
     fun refresh() = render()
 

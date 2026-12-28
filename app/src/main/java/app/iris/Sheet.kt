@@ -103,6 +103,7 @@ class Sheet(val a: Activity, title: String?) {
 
         /** No higher than half the screen, or than it was pulled up to. */
         override fun onMeasure(w: Int, h: Int) {
+            if (tall) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(full(), MeasureSpec.EXACTLY)); return }
             val most = MeasureSpec.makeMeasureSpec(if (pulled >= 0) pulled else if (grown) full() else half(), MeasureSpec.AT_MOST)
             super.onMeasure(w, most)
         }
@@ -139,11 +140,13 @@ class Sheet(val a: Activity, title: String?) {
     private val screen: Int get() = a.window.decorView.height
     private var bar = 0   // the status bar
     private var ime = 0
+    /** Up all the way from the start, whatever it holds, and no half height: pulled down, it goes (AI). */
+    var tall = false
     private var grown = false   // pulled up all the way
     private var pulled = -1     // its height while a finger (or the way to one of the two) has it; -1: none
     /** Pulled up: Material 3's 72dp left over it (56dp in a window wider than 640dp), from the screen's top edge. */
     private fun full(): Int = screen - maxOf(bar, Ui.dp(a, if (a.window.decorView.width > Ui.dp(a, 640)) 56 else 72))
-    private fun half(): Int = minOf(screen / 2 + ime, full())
+    private fun half(): Int = if (tall) full() else minOf(screen / 2 + ime, full())
     private fun canGrow(): Boolean = panel.height < full() && (web != null || scroller.canScrollVertically(1) || scroller.canScrollVertically(-1))
     private fun pull(h: Int) { pulled = h; panel.requestLayout() }
 
@@ -180,6 +183,18 @@ class Sheet(val a: Activity, title: String?) {
         }.also { shut = it; titled.addView(it, 0, LinearLayout.LayoutParams(Ui.dp(a, 48), Ui.dp(a, 48)).apply { leftMargin = -Ui.dp(a, 12) }) }
         x.visibility = if (on) View.VISIBLE else View.GONE
         titled.visibility = if (on || titledAtHalf) View.VISIBLE else View.GONE
+    }
+
+    /** [text] small under the title, both on one line. */
+    fun under(text: String) {
+        val i = titled.childCount - 1
+        val t = titled.getChildAt(i) as? TextView ?: return
+        titled.removeViewAt(i)
+        t.maxLines = 1
+        val two = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        two.addView(t, LinearLayout.LayoutParams(-1, -2))
+        two.addView(Ui.text(a, text, 12f, Ui.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        titled.addView(two, i, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     /** What the sheet holds, under its title and over its buttons: scrolls when it does not fit. */
@@ -249,6 +264,15 @@ class Sheet(val a: Activity, title: String?) {
         panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 12) })
         last = row
     }
+
+    /** What [box] holds scrolls to its end. */
+    fun toEnd() { scroll.post { scroll.scrollTo(0, box.height) } }
+    /** Its end is in sight (what comes at the end is to be followed). */
+    fun atEnd() = scroll.scrollY + scroll.height >= box.height - Ui.dp(a, 48)
+
+    /** Back's the sheet's again, after one opened over it has gone. */
+    fun focus() { if (open) layer.requestFocus() }
+    val showing get() = open
 
     /** Called once when the sheet goes, however it goes (a button, a tap outside, back, pulled down). */
     fun onClose(f: () -> Unit) { closing = f }

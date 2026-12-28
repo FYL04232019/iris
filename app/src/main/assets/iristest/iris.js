@@ -144,8 +144,17 @@
       if (m && m.shot) { shot = m.shot; tellBar(); }
       if (m && m.needIcon) iconSoon();
       if (m && m.read && reader) reader(m);
+      if (m && m.text) tellText(m);
     });
   } catch (e) { nativePort = null; }
+  // AI: the page's words as they are seen (not what is typed into its boxes), only when a question
+  // is asked about it; [max] letters at most.
+  const tellText = (m) => {
+    let text = '';
+    try { text = (document.body ? document.body.innerText : '').replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim(); } catch (e) { /* none */ }
+    const max = m.max || 24000;
+    try { nativePort.postMessage({ kind: 'text', id: m.text, url: location.href, title: document.title, text: text.slice(0, max), cut: text.length > max }); } catch (e) { /* gone */ }
+  };
   // 阅读 (reader.js): the app's toolbar drives it.
   const reader = nativePort && globalThis.__irisReader
     ? globalThis.__irisReader((x) => { try { nativePort.postMessage(x); } catch (e) { /* gone */ } }) : null;
