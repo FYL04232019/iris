@@ -33,21 +33,25 @@ class Sheet(val a: Activity, title: String?) {
     private val dim = android.graphics.drawable.ColorDrawable(Color.argb(82, 0, 0, 0))
     private var imeShown = false
 
-    // The sheet: dragged down (from anywhere on it), it follows the finger; let go past a third
-    // of its height (or flung down) and it closes, else it goes back up.
-    private val panel = object : LinearLayout(a) {
-        private var downY = 0f
+    // The sheet, as Material 3's: it opens at half the screen at most; what does not fit makes it
+    // pull up to the whole screen, and scrolls inside. Dragged down, it goes back to half, then away
+    // (let go past a third of its height, or flung down).
+    private val panel: LinearLayout = object : LinearLayout(a) {
+        private var lastY = 0f
         private var dragging = false
         private val slop = android.view.ViewConfiguration.get(a).scaledTouchSlop
         private var tracker: android.view.VelocityTracker? = null
 
         override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { downY = e.rawY; dragging = false }
-                android.view.MotionEvent.ACTION_MOVE -> if (!dragging && e.rawY - downY > slop && !scrolledInside(e)) {
-                    dragging = true
-                    downY = e.rawY
-                    return true
+                android.view.MotionEvent.ACTION_DOWN -> { lastY = e.rawY; dragging = false }
+                android.view.MotionEvent.ACTION_MOVE -> if (!dragging) {
+                    val d = e.rawY - lastY
+                    if (d > slop && !scrolledInside(e) || d < -slop && canGrow()) {
+                        dragging = true
+                        lastY = e.rawY
+                        return true
+                    }
                 }
             }
             return false
@@ -55,25 +59,49 @@ class Sheet(val a: Activity, title: String?) {
 
         override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
             if (tracker == null) tracker = android.view.VelocityTracker.obtain()
-            tracker?.addMovement(e)
+            // By where the finger is on the screen: the sheet moves under it.
+            val seen = android.view.MotionEvent.obtain(e).apply { setLocation(e.rawX, e.rawY) }
+            tracker?.addMovement(seen)
+            seen.recycle()
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { downY = e.rawY; return true }
-                android.view.MotionEvent.ACTION_MOVE -> setDrag((e.rawY - downY).coerceAtLeast(0f))
+                android.view.MotionEvent.ACTION_DOWN -> { lastY = e.rawY; return true }
+                android.view.MotionEvent.ACTION_MOVE -> { drag(e.rawY - lastY); lastY = e.rawY }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                     tracker?.computeCurrentVelocity(1000)
                     val vy = tracker?.yVelocity ?: 0f
                     tracker?.recycle(); tracker = null
                     dragging = false
-                    if (translationY > height / 3f || vy > 1500) close() else settle(0f)
+                    when {
+                        translationY > height / 3f || translationY > 0 && vy > 1500 -> close()
+                        translationY > 0 -> settle(0f)
+                        pulled >= 0 -> grow(if (Math.abs(vy) > 1500) vy < 0 else height > (half() + screen) / 2)
+                    }
                 }
             }
             return true
         }
 
-        /** Never higher than three quarters of the screen (the keyboard aside), nor up into the status bar: what does not fit scrolls. */
+        /** The finger moved [d] (down: more than 0): up, the sheet comes up, then grows; down, it goes back to half, then down. */
+        private fun drag(d: Float) {
+            if (d < 0 && translationY > 0) { setDrag((translationY + d).coerceAtLeast(0f)); return }
+            if (d < 0) { if (canGrow()) pull(minOf(screen, height - d.toInt())) }
+            else if (height > half()) pull(maxOf(half(), height - d.toInt()))
+            else setDrag(translationY + d)
+        }
+
+        /** No higher than half the screen, or than it was pulled up to; reaching into the status bar, its content starts under it. */
         override fun onMeasure(w: Int, h: Int) {
-            val most = minOf(screen * 3 / 4 + ime, screen - bar - Ui.dp(a, 56))
-            super.onMeasure(w, MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST))
+            val most = MeasureSpec.makeMeasureSpec(if (pulled >= 0) pulled else if (grown) screen else half(), MeasureSpec.AT_MOST)
+            val lp = handle.layoutParams as LayoutParams
+            lp.topMargin = 0
+            super.onMeasure(w, most)
+            val under = measuredHeight - (screen - bar)
+            if (under > 0) { lp.topMargin = under; super.onMeasure(w, most) }
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            super.onLayout(changed, l, t, r, b)
+            if (changed) post { whole(height >= screen) }
         }
 
         /**
@@ -93,15 +121,54 @@ class Sheet(val a: Activity, title: String?) {
         }
     }.apply {
         orientation = LinearLayout.VERTICAL
-        val r = Ui.dp(a, 16).toFloat()
+        val r = Ui.dp(a, 28).toFloat()
         // As SiteFlow's light pages: a light grey-blue ground, white cards lifted on it.
         background = GradientDrawable().apply { setColor(Ui.SHEET); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
-        setPadding(0, Ui.dp(a, 8), 0, 0)
         isClickable = true  // taps on the sheet stay on it
     }
-    private val screen get() = a.window.decorView.height
+    private val screen: Int get() = a.window.decorView.height
     private var bar = 0   // the status bar
     private var ime = 0
+    private var grown = false   // pulled up to the whole screen
+    private var pulled = -1     // its height while a finger (or the way to one of the two) has it; -1: none
+    private fun half(): Int = minOf(screen / 2 + ime, screen)
+    private fun canGrow(): Boolean = panel.height < screen && (scroller.canScrollVertically(1) || scroller.canScrollVertically(-1))
+    private fun pull(h: Int) { pulled = h; panel.requestLayout() }
+
+    /** To the whole screen ([up]) or back to half. */
+    private fun grow(up: Boolean) {
+        android.animation.ValueAnimator.ofInt(panel.height, if (up) screen else half()).apply {
+            duration = 200
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { pull(it.animatedValue as Int) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) { grown = up; pull(-1) }
+            })
+            start()
+        }
+    }
+
+    /** The drag handle, 48dp high to the finger; a tap: between the two heights, without a drag. */
+    private val handle: FrameLayout = FrameLayout(a).apply {
+        addView(View(a).apply { background = Ui.round(a, Ui.LINE, 2) }, FrameLayout.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 4), Gravity.CENTER))
+        contentDescription = "调整高度"
+        setOnClickListener { if (grown) grow(false) else if (canGrow()) grow(true) }
+    }
+
+    /** Over the whole screen, nothing outside it is left to tap: ✕ then, before the title. */
+    private var shut: View? = null
+    private fun whole(on: Boolean) {
+        if (!on && shut == null) return
+        val x = shut ?: android.widget.ImageView(a).apply {
+            setImageDrawable(Ico.of(a, R.drawable.ic_close, Ui.FG))
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            background = Ui.ripple(a)
+            contentDescription = "关闭"
+            setOnClickListener { close() }
+        }.also { shut = it; titled.addView(it, 0, LinearLayout.LayoutParams(Ui.dp(a, 48), Ui.dp(a, 48)).apply { leftMargin = -Ui.dp(a, 12) }) }
+        x.visibility = if (on) View.VISIBLE else View.GONE
+        titled.visibility = if (on || titledAtHalf) View.VISIBLE else View.GONE
+    }
 
     /** What the sheet holds, under its title and over its buttons: scrolls when it does not fit. */
     val box = LinearLayout(a).apply {
@@ -113,21 +180,22 @@ class Sheet(val a: Activity, title: String?) {
     private val scroll = android.widget.ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(box) }
     /** Last of all, down to the sheet's bottom edge: its padding keeps its end above the navigation bar. */
     private var last: View = box
+    private var scroller: View = scroll
+    private val titledAtHalf = title != null
     private val titled = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false }
     private val base = Ui.dp(a, 12)
     private var closing: (() -> Unit)? = null
     private var open = false
 
     init {
-        // Material 3's drag handle: the sheet can be pulled down.
-        panel.addView(View(a).apply { background = Ui.round(a, Ui.LINE, 2) },
-            LinearLayout.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = Ui.dp(a, 8) })
+        panel.addView(handle, LinearLayout.LayoutParams(-1, Ui.dp(a, 48)))
+        titled.visibility = if (titledAtHalf) View.VISIBLE else View.GONE
+        panel.addView(titled, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dp(a, 16); rightMargin = Ui.dp(a, 16); bottomMargin = Ui.dp(a, 8) })
         if (title != null) {
             titled.addView(Ui.text(a, title, 16f, bold = true).apply {
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            panel.addView(titled, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = Ui.dp(a, 16); rightMargin = Ui.dp(a, 16); bottomMargin = Ui.dp(a, 8) })
         }
         panel.addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f))
     }
@@ -141,7 +209,7 @@ class Sheet(val a: Activity, title: String?) {
             setOnClickListener { close(); go() }
         }, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)))
         // Its words, not its touch area, end at the sheet's margin.
-        (titled.layoutParams as LinearLayout.LayoutParams).apply { rightMargin = Ui.dp(a, 4); topMargin = -Ui.dp(a, 4); bottomMargin = 0 }
+        (titled.layoutParams as LinearLayout.LayoutParams).apply { rightMargin = Ui.dp(a, 4); topMargin = -Ui.dp(a, 8); bottomMargin = 0 }
     }
 
     /** [list] scrolls by itself (a ListView): it takes the rest of the sheet, what is in [box] stays above it. */
@@ -151,6 +219,7 @@ class Sheet(val a: Activity, title: String?) {
         panel.addView(box, LinearLayout.LayoutParams(-1, -2))
         panel.addView(list, LinearLayout.LayoutParams(-1, -2, 1f))
         last = list
+        scroller = list
     }
 
     /** Called once when the sheet goes, however it goes (a button, a tap outside, back, pulled down). */
@@ -173,6 +242,7 @@ class Sheet(val a: Activity, title: String?) {
             imeShown = ime > 0
             val b = maxOf(insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom, ime)
             last.setPadding(last.paddingLeft, last.paddingTop, last.paddingRight, base + b)
+            panel.requestLayout()
             insets
         }
         (a.window.decorView as ViewGroup).addView(layer, ViewGroup.LayoutParams(-1, -1))
