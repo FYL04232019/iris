@@ -199,16 +199,32 @@ object Ai {
         i.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
     }.getOrDefault(true)
 
-    /**
-     * What tells a service's models not to think first, only where its guide has such a switch. Some
-     * of the models refuse it even so: they are asked again without.
-     */
-    private fun still(p: Provider): Pair<String, Any>? = when (runCatching { java.net.URI(p.base).host.lowercase() }.getOrNull()) {
-        "api.deepseek.com" -> "thinking" to JSONObject().put("type", "disabled")
-        "openrouter.ai" -> "reasoning" to JSONObject().put("effort", "none")
-        "api.siliconflow.cn" -> "enable_thinking" to false
+    // ---- thinking before answering ----
+
+    /** 思考, as last set (off until then). */
+    fun think(c: Context) = prefs(c).getBoolean("think", false)
+    fun setThink(c: Context, on: Boolean) = prefs(c).edit().putBoolean("think", on).apply()
+
+    private const val OPENROUTER = "openrouter.ai"
+    private fun host(p: Provider) = runCatching { java.net.URI(p.base).host.lowercase() }.getOrNull()
+
+    /** What turns thinking on or off, for the services whose guide has such a switch. */
+    private fun switch(p: Provider, on: Boolean): Pair<String, Any>? = when (host(p)) {
+        "api.deepseek.com" -> "thinking" to JSONObject().put("type", if (on) "enabled" else "disabled")
+        OPENROUTER -> "reasoning" to (if (on) JSONObject().put("enabled", true) else JSONObject().put("effort", "none"))
+        "api.siliconflow.cn" -> "enable_thinking" to on
         else -> null
     }
+
+    /** Whether [model]'s thinking can be turned on and off. Null: not known (OpenRouter's list says it, once fetched). */
+    fun thinks(c: Context, p: Provider, model: String): Boolean? = when {
+        switch(p, true) == null || "${p.id} $model" in stubborn(c) -> false
+        host(p) == OPENROUTER -> prefs(c).getStringSet("think_models", null)?.contains(model)
+        else -> true
+    }
+
+    /** The models that refused the switch. */
+    private fun stubborn(c: Context): Set<String> = prefs(c).getStringSet("think_not", emptySet()) ?: emptySet()
 
     private fun run(p: Provider, what: String, call: Call, bad: (String) -> Unit, work: () -> Unit) {
         io.execute {
@@ -242,6 +258,8 @@ object Ai {
             val a = o?.optJSONArray("data") ?: throw Failed("没给模型列表")
             val ids = (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("id")?.takeIf { s -> s.isNotBlank() } }.distinct()
             if (ids.isEmpty()) throw Failed("没给模型列表")
+            if (host(p) == OPENROUTER) prefs(c).edit().putStringSet("think_models", (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .filter { m -> m.optJSONObject("reasoning")?.let { !it.optBoolean("mandatory") } == true }.map { it.optString("id") }.toSet()).apply()
             call.tell { got(ids) }
         }
         return call
@@ -250,13 +268,15 @@ object Ai {
     /**
      * Asks [model]. [part]: the answer so far, as it comes. [done]: the whole of it; true: the
      * service cut it short at its longest. [messages]: (role, words); [images] (data: addresses) go
-     * with the last. [quick]: without thinking first, where that can be told. A connection lost
+     * with the last. [think]: with or without thinking first, where that can be told (null: as
+     * the model does by itself); [thinking]: it has begun to. A connection lost
      * before any of the answer came is made once more, when Iris is on screen.
      */
-    fun ask(c: Context, p: Provider, model: String, messages: List<Pair<String, String>>, images: List<String> = emptyList(), quick: Boolean = false,
-            part: (String) -> Unit, done: (String, Boolean) -> Unit, bad: (String) -> Unit): Call {
+    fun ask(c: Context, p: Provider, model: String, messages: List<Pair<String, String>>, images: List<String> = emptyList(), think: Boolean? = null,
+            thinking: () -> Unit = {}, part: (String) -> Unit, done: (String, Boolean) -> Unit, bad: (String) -> Unit): Call {
         val call = Call()
-        var calm = if (quick) still(p) else null
+        var tell = if (think == null || thinks(c, p, model) == false) null else switch(p, think)
+        var refused = false
         var again = true
         val all = StringBuilder()
         fun once() {
@@ -272,10 +292,12 @@ object Ai {
                         images.forEach { put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", it))) }
                     }))
                 }
-            }).apply { calm?.let { (n, v) -> put(n, v) } }.toString().toByteArray()
+            }).apply { tell?.let { (n, v) -> put(n, v) } }.toString().toByteArray()
             k.setFixedLengthStreamingMode(body.size)
             k.outputStream.use { it.write(body) }
             check(k, images.isNotEmpty())
+            // Taken now that it is asked without: it was the switch.
+            if (refused) prefs(c).edit().putStringSet("think_not", stubborn(c) + "${p.id} $model").apply()
             val plain = StringBuilder()
             var end: String? = null
             var told = 0L
@@ -291,7 +313,7 @@ object Ai {
                     if (o.has("error") && !o.isNull("error")) throw Failed("服务商中途出错")
                     val ch = o.optJSONArray("choices")?.optJSONObject(0) ?: continue
                     val delta = ch.optJSONObject("delta")
-                    if (!call.thought && delta != null && listOf("reasoning_content", "reasoning").any { !delta.isNull(it) && delta.optString(it).isNotEmpty() }) call.thought = true
+                    if (!call.thought && delta != null && listOf("reasoning_content", "reasoning").any { !delta.isNull(it) && delta.optString(it).isNotEmpty() }) { call.thought = true; call.tell { thinking() } }
                     words(delta)?.let { all.append(it) }
                     if (!ch.isNull("finish_reason")) end = ch.optString("finish_reason")
                     // At most some 15 times a second: the screen lays the whole answer out each time.
@@ -315,8 +337,8 @@ object Ai {
                 once()
                 break
             } catch (e: Failed) {
-                if (calm == null || e.code !in listOf(400, 422)) throw e
-                calm = null
+                if (tell == null || e.code !in listOf(400, 422)) throw e
+                tell = null; refused = true
             } catch (e: java.io.IOException) {
                 val none = e is java.net.UnknownHostException || e is java.net.ConnectException
                 if (!again || all.isNotEmpty() || call.stopped || e is java.net.SocketTimeoutException || (none && front())) throw e

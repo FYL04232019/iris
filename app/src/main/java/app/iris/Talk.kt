@@ -19,6 +19,9 @@ class Talk(val url: String?) {
     /** Something is being answered. */
     var busy = false
         private set
+    /** The model thinks before it answers; none of the answer has come yet. */
+    var thinking = false
+        private set
     private var call: Ai.Call? = null
     /** Counts the questions: what comes for one already stopped is dropped. */
     private var turn = 0
@@ -41,9 +44,12 @@ class Talk(val url: String?) {
         end()
     }
 
+    private fun thinks() { if (busy && !thinking) { thinking = true; onChange?.invoke(false) } }
+
     private fun begin(words: String): Int {
         items += Item(Kind.ME, words)
         busy = true
+        thinking = false
         onChange?.invoke(false)
         return ++turn
     }
@@ -66,8 +72,8 @@ class Talk(val url: String?) {
                 val system = PAGE + (if (n > 0) "这次提问附了网页上的 $n 张图片，它们也是网页的内容。" else "") +
                     (if (page.pictures > n) "网页上还有 ${page.pictures - n} 张图片，没有发给你：不要说网页没有这些图片，问到它们的内容就说你看不到。" else "") +
                     "\n\n怎样回答：\n" + prompt(c) + "\n\n标题：" + page.title + "\n\n" + page.text
-                call = Ai.ask(c, p, model, listOf("system" to system) + before + ("user" to words), page.images,
-                    part = { s -> val t = said(s); if (t.isNotBlank()) { it.text = t; onChange?.invoke(true) } },
+                call = Ai.ask(c, p, model, listOf("system" to system) + before + ("user" to words), page.images, think = Ai.think(c), thinking = ::thinks,
+                    part = { s -> val t = said(s); if (t.isNotBlank()) { it.text = t; onChange?.invoke(true) } else if (s.isNotBlank()) thinks() },
                     done = { s, short ->
                         it.text = said(s)
                         if (it.text.isBlank()) items.remove(it)
@@ -105,8 +111,8 @@ class Talk(val url: String?) {
         val sites = Nav.sites.filter { s -> !s.secret && s.tags.none { it in Nav.secret } && !Look.hidesSite(c, s) }
         if (sites.isEmpty()) { end(Item(Kind.NOTE, if (Nav.sites.isEmpty()) "还没有收藏" else "收藏都设了隐私，没有可找的")); return }
         val list = sites.withIndex().joinToString("\n") { (i, s) -> "${i + 1} ${s.title.replace('\n', ' ')} | ${Icons.host(s.url)} | ${s.tags.joinToString(" ")}" }
-        call = Ai.ask(c, p, model, listOf("system" to SITES + "\n\n" + list, "user" to words), quick = true,
-            part = { },
+        call = Ai.ask(c, p, model, listOf("system" to SITES + "\n\n" + list, "user" to words), think = false, thinking = ::thinks,
+            part = { s -> if (said(s).isBlank() && s.isNotBlank()) thinks() },
             done = { s, _ ->
                 if (mine == turn) {
                     val got = Regex("\\d+").findAll(said(s)).mapNotNull { it.value.toIntOrNull() }.filter { it in 1..sites.size }.distinct().take(8).map { sites[it - 1] }.toList()

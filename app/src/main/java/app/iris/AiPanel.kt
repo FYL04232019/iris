@@ -77,6 +77,11 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         setOnClickListener { if (pics > 0) light(0) else read?.invoke(0, { p ->
             if (p.pictures > 0) light(minOf(p.pictures, Talk.PICS)) else say("网页上没有图片") }, ::say) }
     }
+    /** 思考, right of the model: lit, it thinks before it answers. Only where it can be turned on and off. */
+    private val think = View(a).apply {
+        visibility = View.GONE
+        setOnClickListener { Ai.setThink(a, !Ai.think(a)); bulb() }
+    }
     // Back from 设置, the model may be another one.
     private val field = object : FrameLayout(a) {
         override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) name() }
@@ -84,6 +89,8 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         background = Ui.round(a, Ui.CARD, 26)
         addView(input, FrameLayout.LayoutParams(-1, -2))
         addView(model, FrameLayout.LayoutParams(-2, dp(36), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(12); bottomMargin = dp(8); rightMargin = dp(56) })
+        addView(think, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.START).apply { bottomMargin = dp(8) })
+        model.addOnLayoutChangeListener { _, _, _, right, _, _, _, _, _ -> think.translationX = (right + dp(8)).toFloat() }
         addView(picture, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(52); bottomMargin = dp(8) })
         addView(send, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(8); bottomMargin = dp(8) })
     }
@@ -108,12 +115,23 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         spread()
     }
 
+    private fun bulb() {
+        val on = Ai.think(a)
+        think.foreground = Centered(Ico.of(a, R.drawable.ic_think, if (on) Ui.ACCENT else Ui.MUTED), dp(22))
+        think.background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1F000000),
+            Ui.round(a, if (on) LIT else TAG, 18), null)
+        think.contentDescription = if (on) "关闭思考" else "开启思考"
+        think.isSelected = on
+    }
+
     private fun spread() {
         // What is at the right of the words, or of the model: 发送, and the pictures' button.
         val end = 52 + if (read == null) 0 else if (pics > 0) 60 else 40
-        (model.layoutParams as FrameLayout.LayoutParams).rightMargin = dp(end + 4)
         val on = input.hasFocus() || input.text.isNotEmpty() || picking
         model.visibility = if (on) View.VISIBLE else View.GONE
+        val can = read != null && Ai.using(a)?.let { (p, m) -> Ai.thinks(a, p, m) } == true
+        think.visibility = if (on && can) View.VISIBLE else View.GONE
+        (model.layoutParams as FrameLayout.LayoutParams).rightMargin = dp(end + if (can) 48 else 4)
         input.setPadding(dp(16), dp(16), dp(if (on) 16 else end), dp(if (on) 4 else 16))
         (input.layoutParams as FrameLayout.LayoutParams).bottomMargin = if (on) dp(44) else 0
         input.requestLayout()
@@ -131,6 +149,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         sheet.onClose { talk.onChange = null }
         paint()
         light(0)
+        bulb()
         sheet.show()
         sheet.toEnd()
     }
@@ -160,7 +179,17 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         if (follow) sheet.toEnd()
     }
 
-    private fun name() { model.text = Ai.using(a)?.second ?: "选择模型" }
+    private fun name() {
+        val u = Ai.using(a)
+        model.text = u?.second ?: "选择模型"
+        // Not known yet whether its thinking can be turned off: the service's list tells.
+        if (read != null && !asked && u != null && Ai.thinks(a, u.first, u.second) == null) { asked = true; Ai.models(a.applicationContext, u.first, null, { spread() }, { }) }
+        spread()
+    }
+    private var asked = false
+
+    /** Until some of the answer comes. */
+    private fun waiting() = if (talk.thinking) "思考中…" else "…"
 
     private fun paint() {
         name()
@@ -179,7 +208,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
             addOnLayoutChangeListener { v, _, t, _, b, _, _, _, _ -> v.alpha = if (b - t < dp(48)) 0f else 1f }
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         talk.items.forEach { i -> box.addView(view(i), place(i)) }
-        if (talk.busy && talk.items.lastOrNull()?.kind == Talk.Kind.ME) box.addView(bubble("…"), place(null))
+        if (talk.busy && talk.items.lastOrNull()?.kind == Talk.Kind.ME) box.addView(bubble(waiting()), place(null))
         if (follow || talk.busy) sheet.toEnd()
     }
 
@@ -198,7 +227,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
 
     private fun view(i: Talk.Item): View = when (i.kind) {
         Talk.Kind.ME -> bubble(i.text).apply { setTextColor(Ui.CARD); background = Ui.round(a, Ui.ACCENT, 20); setPadding(dp(16), dp(10), dp(16), dp(10)) }
-        Talk.Kind.AI -> bubble(if (i.text.isEmpty()) "…" else format(i.text)).apply {
+        Talk.Kind.AI -> bubble(if (i.text.isEmpty()) waiting() else format(i.text)).apply {
             // Long press: part of it, to copy.
             setTextIsSelectable(true)
             if (i === talk.items.last()) growing = this
