@@ -137,7 +137,7 @@ class MainActivity : Activity() {
             onNew = { newTab() },
             onTabs = { grid.show() },
             onMenu = { moreMenu() },
-            onAi = { AiPanel(this, talk, "AI", null, null, ::found).show() },
+            onAi = { AiPanel(this, talk, "AI", null, null) { go(it.url, it.app) }.show() },
         )
         // While the toolbar is up, + sits above it and the list can scroll clear of it.
         toolbar.onSpace = { space ->
@@ -382,7 +382,7 @@ class MainActivity : Activity() {
         eye.visibility = if (Look.veil(c) == Look.VEIL_OFF) View.GONE else View.VISIBLE
         // The apps first, right under the search box, with no heading (as a phone's top row).
         if (Scripts.list.isNotEmpty()) {
-            grid(list, Scripts.list.map { sc ->
+            grid(Scripts.list.map { sc ->
                 scriptTile(sc).also { v ->
                     // An app with a screen of its own opens it; long press (or any other): its sheet.
                     v.setOnClickListener { if (sc.meta.home && sc.enabled) openHome(sc) else ScriptInstall.manage(c, sc) { render() } }
@@ -438,9 +438,13 @@ class MainActivity : Activity() {
                 list.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 27); bottomMargin = Ui.dp(c, 6) })
             } else if (Scripts.list.isNotEmpty()) list.addView(View(c), LinearLayout.LayoutParams(-1, Ui.dp(c, 12)))
             val views = sec.sites.map { st ->
-                face(st, cols, busy) { go(st.url, st.app) }.also { v -> hold(v, Slot(v, section = sec.key, site = st)) { siteMenu(st) } }
+                (if (cols == 0) tile(st.title, st.url, { go(st.url, st.app) }, null) else strip(st, cols)).also { v ->
+                    if (cols != 0) v.setOnClickListener { go(st.url, st.app) }
+                    hold(v, Slot(v, section = sec.key, site = st)) { siteMenu(st) }
+                    if (cols == 0 && Look.hidesSite(c, st)) Look.blur(v)
+                }
             }
-            if (cols == 0) grid(list, views, 0) else stripRows(list, views, cols)
+            if (cols == 0) grid(views, 0) else stripRows(views, cols)
         }
         if (Nav.sites.isEmpty()) list.addView(Ui.text(c, "还没有站点。点右下角 + 添加。", 13f, textMuted()).apply { gravity = Gravity.CENTER; shade(this) },
             LinearLayout.LayoutParams(-1, Ui.dp(c, 80)).apply { topMargin = Ui.dp(c, 24) })
@@ -472,33 +476,19 @@ class MainActivity : Activity() {
     private fun Slot.same(o: Slot) =
         (site != null && site === o.site) || (script != null && script === o.script) || (site == null && script == null && section != null && section == o.section)
 
-    /** A site as the home page shows it: an icon of the grid ([cols] 0), or a strip. [dark]: on a dark ground or a picture. */
-    private fun face(st: Site, cols: Int, dark: Boolean, open: () -> Unit): View =
-        if (cols == 0) tile(st.title, st.url, open, null, dark).also { if (Look.hidesSite(this, st)) Look.blur(it) }
-        else strip(st, cols).apply { setOnClickListener { open() } }
-
-    /** The [sites] AI found, laid out as this page's own (外观 → 布局); one tapped opens, after [close]. */
-    private fun found(sites: List<Site>, close: () -> Unit): View {
-        val cols = Look.columns(this)
-        val into = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
-        val views = sites.map { st -> face(st, cols, false) { close(); go(st.url, st.app) } }
-        if (cols == 0) grid(into, views, 0) else stripRows(into, views, cols)
-        return into
-    }
-
     /** Tiles four to a row. */
-    private fun grid(into: LinearLayout, tiles: List<View>, top: Int) {
+    private fun grid(tiles: List<View>, top: Int) {
         val c = this
         tiles.chunked(4).forEachIndexed { i, chunk ->
             val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             chunk.forEach { row.addView(it, LinearLayout.LayoutParams(0, Ui.dp(c, 76), 1f)) }
             repeat(4 - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f)) }
-            into.addView(row, LinearLayout.LayoutParams(-1, -2).apply { if (i == 0) topMargin = top })
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { if (i == 0) topMargin = top })
         }
     }
 
     /** Strips [cols] to a row. */
-    private fun stripRows(into: LinearLayout, strips: List<View>, cols: Int) {
+    private fun stripRows(strips: List<View>, cols: Int) {
         val c = this
         // Across: 8dp when three to a row (room for the names), 12dp otherwise; down: 12dp.
         val gap = Ui.dp(c, if (cols == 3) 8 else 12)
@@ -509,7 +499,7 @@ class MainActivity : Activity() {
             val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; clipChildren = false }
             chunk.forEachIndexed { k, v -> row.addView(v, LinearLayout.LayoutParams(0, h, 1f).apply { if (k > 0) leftMargin = gap }) }
             repeat(cols - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = gap }) }
-            into.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) Ui.dp(c, 6) else down })
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) Ui.dp(c, 6) else down })
         }
     }
 
@@ -1118,7 +1108,7 @@ class MainActivity : Activity() {
     }
 
     /** One site: its icon (or a letter, or + to add) and its name under it. */
-    private fun tile(name: String, url: String?, open: () -> Unit, menu: (() -> Unit)?, dark: Boolean): View {
+    private fun tile(name: String, url: String?, open: () -> Unit, menu: (() -> Unit)?): View {
         val c = this
         val box = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
@@ -1152,12 +1142,12 @@ class MainActivity : Activity() {
             }
         }
         box.addView(face, LinearLayout.LayoutParams(size, size))
-        box.addView(Ui.text(c, name, 12f, if (dark) Color.WHITE else Ui.FG).apply {
+        box.addView(Ui.text(c, name, 12f, textMain()).apply {
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0)
-            if (dark) shade(this)
+            shade(this)
         }, LinearLayout.LayoutParams(-1, Ui.dp(c, 20)).apply { topMargin = Ui.dp(c, 4) })
         return box
     }

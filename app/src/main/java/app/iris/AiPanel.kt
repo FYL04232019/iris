@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -19,11 +20,10 @@ import android.widget.TextView
  * AI (the round button left of the toolbar): a sheet, up all the way at once. On a web page it sums
  * the page up and answers about it ([read] gives the page's words, and as
  * many of its pictures as asked for, only when something is asked); on
- * the home page ([read] null) it finds a site among those kept, which [found] draws and opens
- * (closing this sheet first).
+ * the home page ([read] null) it finds a site among those kept, which [open] opens.
  */
 class AiPanel(private val a: Activity, private val talk: Talk, title: String, host: String?,
-              private val read: ((Int, (Talk.Page) -> Unit, (String) -> Unit) -> Unit)?, private val found: ((List<Site>, () -> Unit) -> View)?) {
+              private val read: ((Int, (Talk.Page) -> Unit, (String) -> Unit) -> Unit)?, private val open: (Site) -> Unit) {
     private val sheet = Sheet(a, title).apply { tall = true; roomy(); if (host != null) under(host) }
     /** In the sheet's middle until something is asked. */
     private val hello = if (read != null) "想了解什么？" else "想找哪个网站？"
@@ -238,7 +238,16 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
             if (i === talk.items.last()) growing = this
         }
         Talk.Kind.NOTE -> Ui.text(a, i.text, 12f, Ui.MUTED).apply { setPadding(dp(4), 0, dp(4), 0) }
-        Talk.Kind.SITES -> found!!(i.sites) { sheet.close() }
+        Talk.Kind.SITES -> Rows(a).apply {
+            i.sites.forEach { s ->
+                val icon = ImageView(a).apply {
+                    val b = Icons.peek(a, s.url)
+                    if (b != null) setImageBitmap(b) else setImageDrawable(Ico.of(a, R.drawable.ic_web, Ui.MUTED))
+                    background = Ui.round(a, 0, 6); clipToOutline = true
+                }
+                item(s.title, s.tags.joinToString(" · ").ifEmpty { Icons.host(s.url) }, lead = icon) { sheet.close(); open(s) }
+            }
+        }
     }
 
     companion object {

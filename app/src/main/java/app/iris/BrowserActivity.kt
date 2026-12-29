@@ -488,7 +488,7 @@ class BrowserActivity : Activity() {
         val talk = if (old != null && Nav.same(old.url.orEmpty(), u)) old else { old?.stop(); Talk(u).also { talks[t] = it } }
         val host = if (u.startsWith("http")) Icons.host(u) else null
         val name = titles[t]?.takeIf { it.isNotBlank() } ?: host ?: "AI"
-        AiPanel(this, talk, name, host.takeIf { it != name }, { pics, ok, bad -> readPage(t, u, pics, ok, bad) }, null).show()
+        AiPanel(this, talk, name, host.takeIf { it != name }, { pics, ok, bad -> readPage(t, u, pics, ok, bad) }, { }).show()
     }
 
     /** The page's words now, and [pics] of its pictures ([u]: the page they are asked of; it may have become another one). */
