@@ -270,6 +270,8 @@ class Sheet(val a: Activity, title: String?) {
 
     /** What [box] holds scrolls to its end. */
     fun toEnd() { scroll.post { scroll.scrollTo(0, box.height) } }
+    /** [v], in [box], comes to its top (or as near as there is room under it). */
+    fun toTop(v: View) { scroll.post { scroll.scrollTo(0, v.top) } }
     /** Its end is in sight (what comes at the end is to be followed). */
     fun atEnd() = scroll.scrollY + scroll.height >= box.height - Ui.dp(a, 48)
 
