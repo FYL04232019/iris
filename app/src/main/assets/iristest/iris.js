@@ -148,15 +148,59 @@
     });
   } catch (e) { nativePort = null; }
   // AI: the page's words as they are seen (not what is typed into its boxes), only when a question
-  // is asked about it; [max] letters at most.
-  const tellText = (m) => {
+  // is asked about it; [max] letters at most. With [pics], as many of its pictures too.
+  // Those shown at a size to be looked at (not icons, faces, or hidden ones), each once.
+  const shown = () => {
+    const all = new Map();
+    for (const i of document.images) {
+      const r = i.getBoundingClientRect();
+      const u = i.currentSrc || i.src;
+      if (u && r.width >= 120 && r.height >= 60 && i.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+        // Not loaded yet, a stand-in's address is shared by many: each counts.
+        const k = i.naturalWidth > 8 ? u : i;
+        if (!all.has(k)) all.set(k, { i, size: r.width * r.height });
+      }
+    }
+    return [...all.values()];
+  };
+  // One picture as a JPEG, its longer side 1280 at most: drawn from the page as it is there; not
+  // loaded yet (or not to be read), fetched from its address.
+  const jpeg = (x, w, h) => {
+    const k = Math.min(1, 1280 / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(x, 0, 0, c.width, c.height);
+    const d = c.toDataURL('image/jpeg', 0.8);
+    return d.startsWith('data:image/jpeg') ? d : null;
+  };
+  const picture = async (i) => {
+    const late = i.dataset.src || i.dataset.original || i.getAttribute('zoomfile') || i.getAttribute('file');
+    if (i.complete && i.naturalWidth >= 100 && i.naturalHeight >= 50) {
+      try { const d = jpeg(i, i.naturalWidth, i.naturalHeight); if (d) return d; } catch (e) { /* fetched, then */ }
+    }
+    const u = new URL(late && i.naturalWidth < 100 ? late : i.currentSrc || i.src, document.baseURI);
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const stop = new AbortController();
+    const t = setTimeout(() => stop.abort(), 10000);
+    try {
+      const r = await fetch(u.href, { credentials: 'include', signal: stop.signal });
+      if (!r.ok) return null;
+      const b = await createImageBitmap(await r.blob());
+      return b.width >= 100 && b.height >= 50 ? jpeg(b, b.width, b.height) : null;
+    } catch (e) { return null; } finally { clearTimeout(t); }
+  };
+  const tellText = async (m) => {
     let text = '';
     try { text = (document.body ? document.body.innerText : '').replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim(); } catch (e) { /* none */ }
     const max = m.max || 24000;
-    // How many pictures it shows, of a size to be looked at (not icons, faces, or hidden ones).
-    let pictures = 0;
-    try { for (const i of document.images) { const r = i.getBoundingClientRect(); if (r.width >= 120 && r.height >= 60 && i.checkVisibility({ visibilityProperty: true, opacityProperty: true })) pictures++; } } catch (e) { /* none */ }
-    try { nativePort.postMessage({ kind: 'text', id: m.text, url: location.href, title: document.title, text: text.slice(0, max), cut: text.length > max, pictures }); } catch (e) { /* gone */ }
+    let all = [];
+    try { all = shown(); } catch (e) { /* none */ }
+    // More than asked for: the largest, in the page's order.
+    const big = new Set([...all].sort((a, b) => b.size - a.size).slice(0, m.pics || 0));
+    const pics = (await Promise.all(all.filter((x) => big.has(x)).map((x) => picture(x.i).catch(() => null)))).filter(Boolean);
+    try { nativePort.postMessage({ kind: 'text', id: m.text, url: location.href, title: document.title, text: text.slice(0, max), cut: text.length > max, pictures: all.length, pics }); } catch (e) { /* gone */ }
   };
   // 阅读 (reader.js): the app's toolbar drives it.
   const reader = nativePort && globalThis.__irisReader

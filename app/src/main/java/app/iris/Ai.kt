@@ -170,10 +170,14 @@ object Ai {
         }
     }
 
-    private fun check(k: HttpURLConnection) {
+    /** [pics]: pictures were sent along (what a model that takes none answers differs by service). */
+    private fun check(k: HttpURLConnection, pics: Boolean = false) {
         val code = k.responseCode
         if (code in 200..299) return
-        throw Failed(when (code) {
+        throw Failed(when {
+            pics && code in listOf(400, 404, 415, 422) -> "这个模型可能不支持看图，换一个试试（$code）"
+            else -> null
+        } ?: when (code) {
             401, 403 -> "API Key 无效或没有权限（$code）"
             402 -> "余额不足（402）"
             404 -> "接口地址或模型不对（404）"
@@ -224,9 +228,10 @@ object Ai {
 
     /**
      * Asks [model]. [part]: the answer so far, as it comes. [done]: the whole of it; true: the
-     * service cut it short at its longest. [messages]: (role, words).
+     * service cut it short at its longest. [messages]: (role, words); [images] (data: addresses) go
+     * with the last.
      */
-    fun ask(c: Context, p: Provider, model: String, messages: List<Pair<String, String>>,
+    fun ask(c: Context, p: Provider, model: String, messages: List<Pair<String, String>>, images: List<String> = emptyList(),
             part: (String) -> Unit, done: (String, Boolean) -> Unit, bad: (String) -> Unit): Call {
         val call = Call()
         run(p, "提问", call, bad) {
@@ -236,11 +241,16 @@ object Ai {
             k.setRequestProperty("Content-Type", "application/json")
             k.setRequestProperty("Accept", "text/event-stream")
             val body = JSONObject().put("model", model).put("stream", true).put("messages", JSONArray().apply {
-                messages.forEach { (role, words) -> put(JSONObject().put("role", role).put("content", words)) }
+                messages.forEachIndexed { i, (role, words) ->
+                    put(JSONObject().put("role", role).put("content", if (images.isEmpty() || i < messages.size - 1) words else JSONArray().apply {
+                        put(JSONObject().put("type", "text").put("text", words))
+                        images.forEach { put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", it))) }
+                    }))
+                }
             }).toString().toByteArray()
             k.setFixedLengthStreamingMode(body.size)
             k.outputStream.use { it.write(body) }
-            check(k)
+            check(k, images.isNotEmpty())
             val all = StringBuilder()
             val plain = StringBuilder()
             var end: String? = null

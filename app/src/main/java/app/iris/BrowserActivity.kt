@@ -488,11 +488,11 @@ class BrowserActivity : Activity() {
         val talk = if (old != null && Nav.same(old.url.orEmpty(), u)) old else { old?.stop(); Talk(u).also { talks[t] = it } }
         val host = if (u.startsWith("http")) Icons.host(u) else null
         val name = titles[t]?.takeIf { it.isNotBlank() } ?: host ?: "AI"
-        AiPanel(this, talk, name, host.takeIf { it != name }, { ok, bad -> readPage(t, u, ok, bad) }, { }).show()
+        AiPanel(this, talk, name, host.takeIf { it != name }, { pics, ok, bad -> readPage(t, u, pics, ok, bad) }, { }).show()
     }
 
-    /** The page's words now ([u]: the page they are asked of; it may have become another one). */
-    private fun readPage(t: GeckoSession, u: String, ok: (Talk.Page) -> Unit, bad: (String) -> Unit) {
+    /** The page's words now, and [pics] of its pictures ([u]: the page they are asked of; it may have become another one). */
+    private fun readPage(t: GeckoSession, u: String, pics: Int, ok: (Talk.Page) -> Unit, bad: (String) -> Unit) {
         val port = ports[t]
         if (port == null) { bad("这个页面读不到文字"); return }
         val id = ++lastRead
@@ -500,13 +500,14 @@ class BrowserActivity : Activity() {
             val text = m.optString("text")
             when {
                 !Nav.same(m.optString("url"), u) -> bad("网页已经换了，请关掉再打开")
-                text.isBlank() -> bad("这个页面没有文字")
-                else -> ok(Talk.Page(m.optString("title"), text, m.optBoolean("cut"), m.optInt("pictures")))
+                text.isBlank() && m.optInt("pictures") == 0 -> bad("这个页面没有文字")
+                else -> ok(Talk.Page(m.optString("title"), text, m.optBoolean("cut"), m.optInt("pictures"),
+                    m.optJSONArray("pics")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()))
             }
         }
-        if (runCatching { port.postMessage(org.json.JSONObject().put("text", id).put("max", Talk.MAX)) }.isFailure) { reads.remove(id); bad("这个页面读不到文字"); return }
+        if (runCatching { port.postMessage(org.json.JSONObject().put("text", id).put("max", Talk.MAX).put("pics", pics)) }.isFailure) { reads.remove(id); bad("这个页面读不到文字"); return }
         // A page that does not answer (busy, or gone meanwhile).
-        main.postDelayed({ if (reads.remove(id) != null) bad("网页没有回应") }, 8000)
+        main.postDelayed({ if (reads.remove(id) != null) bad("网页没有回应") }, if (pics > 0) 20000 else 8000)
     }
 
     /** The page's menu (≡ on the toolbar), with the menu commands the page's scripts registered. */

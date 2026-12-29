@@ -18,11 +18,12 @@ import android.widget.TextView
 
 /**
  * AI (the round button left of the toolbar): a sheet, up all the way at once. On a web page it sums
- * the page up and answers about it ([read] gives the page's words, only when something is asked); on
+ * the page up and answers about it ([read] gives the page's words, and as
+ * many of its pictures as asked for, only when something is asked); on
  * the home page ([read] null) it finds a site among those kept, which [open] opens.
  */
 class AiPanel(private val a: Activity, private val talk: Talk, title: String, host: String?,
-              private val read: (((Talk.Page) -> Unit, (String) -> Unit) -> Unit)?, private val open: (Site) -> Unit) {
+              private val read: ((Int, (Talk.Page) -> Unit, (String) -> Unit) -> Unit)?, private val open: (Site) -> Unit) {
     private val sheet = Sheet(a, title).apply { tall = true; if (host != null) under(host) }
     private val hint = if (read != null) "问这页" else "找收藏"
     /** The last answer's words, while they grow. */
@@ -67,6 +68,14 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         clipToOutline = true
         setOnClickListener { if (talk.busy) talk.stop() else ask(input.text.toString().trim()) }
     }
+    /** The page's pictures go with the next question: how many (0: none do). */
+    private var pics = 0
+    private val picture = LinearLayout(a).apply {
+        gravity = Gravity.CENTER
+        visibility = if (read != null) View.VISIBLE else View.GONE
+        setOnClickListener { if (pics > 0) light(0) else read?.invoke(0, { p ->
+            if (p.pictures > 0) light(minOf(p.pictures, Talk.PICS)) else say("网页上没有图片") }, ::say) }
+    }
     // Back from 设置, the model may be another one.
     private val field = object : FrameLayout(a) {
         override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) name() }
@@ -75,6 +84,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         elevation = dp(2).toFloat()
         addView(input, FrameLayout.LayoutParams(-1, -2))
         addView(model, FrameLayout.LayoutParams(-2, dp(36), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(12); bottomMargin = dp(8); rightMargin = dp(56) })
+        addView(picture, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(52); bottomMargin = dp(8) })
         addView(send, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(8); bottomMargin = dp(8) })
     }
     /** The model's sheet is up: the box stays as it is. */
@@ -82,10 +92,29 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
 
     private fun dp(v: Int) = Ui.dp(a, v)
 
+    private fun say(t: String) = android.widget.Toast.makeText(a, t, android.widget.Toast.LENGTH_SHORT).show()
+
+    private fun light(n: Int) {
+        pics = n
+        val col = if (n > 0) Ui.ACCENT else Ui.MUTED
+        picture.removeAllViews()
+        picture.addView(View(a).apply { foreground = Centered(Ico.of(a, R.drawable.ic_image, col), dp(22)) }, LinearLayout.LayoutParams(dp(24), dp(24)))
+        if (n > 0) picture.addView(Ui.text(a, "$n", 14f, col, bold = true), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
+        picture.background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1F000000),
+            if (n > 0) Ui.round(a, LIT, 18) else null, Ui.round(a, Ui.CARD, 18))
+        picture.contentDescription = if (n > 0) "带 $n 张图片" else "带上图片"
+        picture.isSelected = n > 0
+        picture.layoutParams = picture.layoutParams.apply { width = dp(if (n > 0) 56 else 36) }
+        spread()
+    }
+
     private fun spread() {
+        // What is at the right of the words, or of the model: 发送, and the pictures' button.
+        val end = 52 + if (read == null) 0 else if (pics > 0) 60 else 40
+        (model.layoutParams as FrameLayout.LayoutParams).rightMargin = dp(end + 4)
         val on = input.hasFocus() || input.text.isNotEmpty() || picking
         model.visibility = if (on) View.VISIBLE else View.GONE
-        input.setPadding(dp(16), dp(16), dp(if (on) 16 else 52), dp(if (on) 4 else 16))
+        input.setPadding(dp(16), dp(16), dp(if (on) 16 else end), dp(if (on) 4 else 16))
         (input.layoutParams as FrameLayout.LayoutParams).bottomMargin = if (on) dp(44) else 0
         input.requestLayout()
     }
@@ -101,7 +130,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         talk.onChange = { more -> if (more) grow() else paint() }
         sheet.onClose { talk.onChange = null }
         paint()
-        spread()
+        light(0)
         sheet.show()
         sheet.toEnd()
     }
@@ -111,7 +140,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         val (p, m) = Ai.using(a) ?: run { pick(); return }
         input.setText("")
         val c = a.applicationContext
-        if (read != null) talk.askPage(c, p, m, words, read) else talk.askSites(c, p, m, words)
+        if (read != null) { val n = pics; light(0); talk.askPage(c, p, m, words, n, read) } else talk.askSites(c, p, m, words)
         sheet.toEnd()
     }
 
@@ -179,6 +208,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
 
     companion object {
         private val TAG = 0xFFE3E8F7.toInt()
+        private val LIT = 0xFFD3E8F0.toInt()
 
         /** The little an answer is marked up with: headings, **bold**, `code` and lists. Links stay words. */
         fun format(s: String): CharSequence {
