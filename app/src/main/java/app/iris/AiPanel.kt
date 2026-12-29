@@ -25,7 +25,7 @@ import android.widget.TextView
 class AiPanel(private val a: Activity, private val talk: Talk, title: String, host: String?,
               private val read: ((Int, (Talk.Page) -> Unit, (String) -> Unit) -> Unit)?, private val open: (Site) -> Unit) {
     private val sheet = Sheet(a, title).apply { tall = true; roomy(); if (host != null) under(host) }
-    /** In the sheet's middle until something is asked; the box to write in has no hint, but tells a screen reader this. */
+    /** In the sheet's middle until something is asked. */
     private val hello = if (read != null) "想了解什么？" else "想找哪个网站？"
     /** The last answer's words, while they grow. */
     private var growing: TextView? = null
@@ -39,12 +39,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         setOnClickListener { ask("总结这页") }
     }
     private val input = EditText(a).apply {
-        accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(v: View, i: android.view.accessibility.AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(v, i)
-                i.hintText = hello
-            }
-        }
+        hint = "发送消息"
         textSize = 14f
         setTextColor(Ui.FG)
         background = null
