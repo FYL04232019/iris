@@ -101,49 +101,9 @@ class SettingsActivity : Activity() {
         title.text = "服务商"
         body.removeAllViews()
         val rows = Rows(this)
-        Ai.all(this).forEach { p -> rows.item(p.name, if (Ai.hasKey(this, p.id)) "已设置" else "未设置", trail = Rows.arrow(this)) { provider(p) } }
-        rows.item("自定义", trail = Rows.arrow(this)) { provider(null) }
+        Ai.all(this).forEach { p -> rows.item(p.name, if (Ai.hasKey(this, p.id)) "已设置" else "未设置", trail = Rows.arrow(this)) { AiProvider.show(this, p, ::providers) } }
+        rows.item("自定义", trail = Rows.arrow(this)) { AiProvider.show(this, null, ::providers) }
         body.addView(rows, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(this@SettingsActivity, 4) })
-    }
-
-    /** One service's key (of the user's own, its name and address too); null: a new one of their own. */
-    private fun provider(p: Ai.Provider?) {
-        val c = this
-        val own = p == null || p.custom
-        val had = p != null && Ai.hasKey(c, p.id)
-        Sheet(c, p?.name ?: "自定义").apply {
-            val name = if (own) field("名称", p?.name.orEmpty()) else null
-            val base = if (own) field("接口地址", p?.base.orEmpty(), uri = true) else null
-            // Never shown again once kept; the keyboard is asked not to learn it.
-            val key = field(if (had) "API Key（已设置）" else "API Key").apply {
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                typeface = android.graphics.Typeface.DEFAULT
-                imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            }
-            fun no(why: String): Boolean { Toast.makeText(c, why, Toast.LENGTH_SHORT).show(); return false }
-            fun save(): Boolean {
-                val k = key.text.filterNot { it.isWhitespace() }.toString()
-                if (k.any { it.code !in 33..126 }) return no("API Key 里有不能用的字")
-                var id = p?.id
-                if (own) {
-                    val n = name!!.text.toString().trim().ifEmpty { return no("请填名称") }
-                    val u = Ai.address(base!!.text.toString()) ?: return no("接口地址要以 https:// 开头")
-                    // The key kept was given for the old address: it does not go to another one.
-                    if (k.isEmpty() && (!had || u != p!!.base)) return no(if (had) "换了地址，请重新填 API Key" else "请填 API Key")
-                    // The key first: were it not kept, the old one must not go to the new address.
-                    if (k.isNotEmpty()) { id = id ?: Ai.newId(); if (!Ai.setKey(c, id, k)) return no("没能加密保存") }
-                    Ai.putCustom(c, id, n, u)
-                } else {
-                    if (k.isEmpty()) return had || no("请填 API Key")
-                    if (!Ai.setKey(c, id!!, k)) return no("没能加密保存")
-                }
-                providers()
-                return true
-            }
-            buttons("取消" to { true }, "保存" to { save() },
-                left = if (had || p?.custom == true) "删除" to { Ai.drop(c, p!!); providers() } else null)
-        }.show()
     }
 
     // Export / import: a JSON file the user picks (Android's own file picker). The home page draws itself again on coming back to it.

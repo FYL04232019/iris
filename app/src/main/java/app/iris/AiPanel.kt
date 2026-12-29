@@ -67,7 +67,10 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         clipToOutline = true
         setOnClickListener { if (talk.busy) talk.stop() else ask(input.text.toString().trim()) }
     }
-    private val field = FrameLayout(a).apply {
+    // Back from 设置, the model may be another one.
+    private val field = object : FrameLayout(a) {
+        override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) name() }
+    }.apply {
         background = Ui.round(a, Ui.CARD, 26)
         elevation = dp(2).toFloat()
         addView(input, FrameLayout.LayoutParams(-1, -2))
@@ -125,8 +128,10 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         if (follow) sheet.toEnd()
     }
 
+    private fun name() { model.text = Ai.using(a)?.second ?: "选择模型" }
+
     private fun paint() {
-        model.text = Ai.using(a)?.second ?: "选择模型"
+        name()
         send.foreground = Centered(Ico.of(a, if (talk.busy) R.drawable.ic_stop else R.drawable.ic_send, Ui.CARD), dp(20))
         send.contentDescription = if (talk.busy) "停止" else "发送"
         sumUp.visibility = if (read != null && talk.items.isEmpty()) View.VISIBLE else View.GONE

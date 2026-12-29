@@ -40,34 +40,45 @@ object Ai {
 
     // ---- the services ----
 
-    fun custom(c: Context): List<Provider> = runCatching {
+    private fun preset(id: String?) = PRESETS.firstOrNull { it.id == id }
+
+    /** What the user wrote: services of their own, and presets given another name or address. */
+    private fun written(c: Context): List<Provider> = runCatching {
         val a = JSONArray(prefs(c).getString("custom", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }.map { Provider(it.getString("id"), it.getString("name"), it.getString("base"), true) }
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Provider(it.getString("id"), it.getString("name"), it.getString("base"), preset(it.getString("id")) == null) }
     }.getOrDefault(emptyList())
 
-    fun all(c: Context) = PRESETS + custom(c)
+    fun custom(c: Context): List<Provider> = written(c).filter { it.custom }
+
+    fun all(c: Context): List<Provider> = written(c).let { w -> PRESETS.map { p -> w.firstOrNull { it.id == p.id } ?: p } + w.filter { it.custom } }
     /** Those with a key. */
     fun ready(c: Context) = all(c).filter { hasKey(c, it.id) }
 
-    private fun keepCustom(c: Context, l: List<Provider>) = prefs(c).edit().putString("custom",
+    private fun keepWritten(c: Context, l: List<Provider>) = prefs(c).edit().putString("custom",
         JSONArray().apply { l.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("base", it.base)) } }.toString()).apply()
 
     fun newId() = "c" + java.util.UUID.randomUUID()
 
-    /** A service of the user's, new or changed ([id]). */
+    /** A service's name and address: of a new one ([id] null), one of the user's, or a preset. */
     fun putCustom(c: Context, id: String?, name: String, base: String): Provider {
-        val p = Provider(id ?: newId(), name, base, true)
-        val l = custom(c)
-        keepCustom(c, if (l.any { it.id == p.id }) l.map { if (it.id == p.id) p else it } else l + p)
+        val own = preset(id)
+        val p = Provider(id ?: newId(), name, base, own == null)
+        val l = written(c)
+        keepWritten(c, when {
+            // As it comes: nothing to keep.
+            own != null && own.name == name && own.base == base -> l.filter { it.id != p.id }
+            l.any { it.id == p.id } -> l.map { if (it.id == p.id) p else it }
+            else -> l + p
+        })
         return p
     }
 
-    /** Its key goes, and the models written by hand; one of the user's own goes altogether. */
+    /** Its key goes, and the models ticked; a preset is as it came again, one of the user's own goes altogether. */
     fun drop(c: Context, p: Provider) {
         prefs(c).edit().remove("key_" + p.id).remove("hand_" + p.id).apply {
             if (prefs(c).getString("provider", null) == p.id) { remove("provider"); remove("model") }
         }.apply()
-        if (p.custom) keepCustom(c, custom(c).filter { it.id != p.id })
+        keepWritten(c, written(c).filter { it.id != p.id })
     }
 
     /** An address as typed, tidied; null: not an https address. */
@@ -111,7 +122,7 @@ object Ai {
         }.getOrNull()
     }
 
-    // ---- the model in use, and those written by hand ----
+    // ---- the model in use, and those ticked ----
 
     /** The service and the model asked (null: none picked, or its key is gone). */
     fun using(c: Context): Pair<Provider, String>? {
@@ -121,9 +132,13 @@ object Ai {
 
     fun use(c: Context, p: Provider, model: String) = prefs(c).edit().putString("provider", p.id).putString("model", model).apply()
 
-    fun byHand(c: Context, id: String): List<String> = prefs(c).getString("hand_$id", "").orEmpty().split("\n").filter { it.isNotBlank() }
-    fun addByHand(c: Context, id: String, model: String) =
-        prefs(c).edit().putString("hand_$id", (byHand(c, id) + model).distinct().joinToString("\n")).apply()
+    /** The models 选择模型 lists for a service (none: all it has). */
+    fun ticked(c: Context, id: String): List<String> = prefs(c).getString("hand_$id", "").orEmpty().split("\n").filter { it.isNotBlank() }
+    fun tick(c: Context, id: String, models: List<String>) =
+        prefs(c).edit().putString("hand_$id", models.distinct().joinToString("\n")).apply()
+
+    /** A key as pasted, without the blanks; null: it has letters no key has. */
+    fun tidy(typed: CharSequence): String? = typed.filterNot { it.isWhitespace() }.toString().takeIf { k -> k.all { it.code in 33..126 } }
 
     // ---- the requests ----
 
@@ -143,8 +158,8 @@ object Ai {
     /** Why a request failed, in a few words for the screen. The service's own words are left out: they may quote the key. */
     private class Failed(val why: String) : Exception(why)
 
-    private fun open(c: Context, p: Provider, path: String, call: Call): HttpURLConnection {
-        val key = key(c, p.id) ?: throw Failed("需要重新填 API Key")
+    private fun open(c: Context, p: Provider, path: String, call: Call, typed: String? = null): HttpURLConnection {
+        val key = typed ?: key(c, p.id) ?: throw Failed("需要重新填 API Key")
         return (URL(p.base + path).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000; readTimeout = 120000
             // The key goes to this address only, not to where it might send us.
@@ -192,11 +207,11 @@ object Ai {
         }
     }
 
-    /** The models the service has. */
-    fun models(c: Context, p: Provider, got: (List<String>) -> Unit, bad: (String) -> Unit): Call {
+    /** The models the service has. [typed]: a key not kept yet, asked with instead of the one kept. */
+    fun models(c: Context, p: Provider, typed: String? = null, got: (List<String>) -> Unit, bad: (String) -> Unit): Call {
         val call = Call()
         run(p, "获取模型", call, bad) {
-            val k = open(c, p, "/models", call)
+            val k = open(c, p, "/models", call, typed)
             check(k)
             val o = runCatching { JSONObject(k.inputStream.bufferedReader().use { it.readText() }) }.getOrNull()
             val a = o?.optJSONArray("data") ?: throw Failed("没给模型列表")

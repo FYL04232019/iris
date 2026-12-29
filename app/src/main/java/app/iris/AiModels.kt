@@ -11,26 +11,31 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * 选择模型: every service with a key, its models under its name, asked for as the sheet opens; one
- * tapped is the model from then on. A service that gives no list has a box to write a name in.
+ * 选择模型: every service with a key, under its name the models ticked for it in 设置 (none ticked: all
+ * it has, asked for as the sheet opens); one tapped is the model from then on. A service that gives no
+ * list has a box to write a name in. 管理模型, last: to 设置, where they are ticked.
  */
 object AiModels {
     /** [done]: the sheet has gone, whether one was picked or not. No key yet: to where it is typed. */
     fun pick(a: Activity, done: () -> Unit) {
         val ready = Ai.ready(a)
         if (ready.isEmpty()) {
-            a.startActivity(Intent(a, SettingsActivity::class.java).putExtra(SettingsActivity.AI, true))
+            manage(a)
             done()
             return
         }
         val s = Sheet(a, "选择模型")
-        val calls = ready.map { p -> group(a, s, p) }
+        val calls = ready.mapNotNull { p -> group(a, s, p) }
+        s.box.addView(Rows(a).apply { item("管理模型", trail = Rows.arrow(a)) { s.close(); manage(a) } },
+            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.dp(a, 16) })
         s.onClose { calls.forEach { it.stop() } }
         s.afterClose = done
         s.show()
     }
 
-    private fun group(a: Activity, s: Sheet, p: Ai.Provider): Ai.Call {
+    private fun manage(a: Activity) = a.startActivity(Intent(a, SettingsActivity::class.java).putExtra(SettingsActivity.AI, true))
+
+    private fun group(a: Activity, s: Sheet, p: Ai.Provider): Ai.Call? {
         fun dp(v: Int) = Ui.dp(a, v)
         val state = Ui.text(a, "获取中…", 12f, Ui.MUTED)
         s.box.addView(LinearLayout(a).apply {
@@ -42,21 +47,23 @@ object AiModels {
         s.box.addView(rows, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
 
         fun choose(m: String) { Ai.use(a, p, m); s.close() }
-        /** [got]: what the service has; what is in use or was written by hand is there in any case. */
+        /** [got]: those ticked, or what the service has; the one in use is there in any case. */
         fun fill(got: List<String>, write: Boolean) {
             rows.removeAllViews()
             val now = Ai.using(a)?.takeIf { it.first.id == p.id }?.second
-            (listOfNotNull(now?.takeIf { it !in got }) + Ai.byHand(a, p.id) + got).distinct().forEach { m ->
+            (listOfNotNull(now?.takeIf { it !in got }) + got).forEach { m ->
                 rows.item(m, trail = Rows.radio(a, m == now), middle = true) { choose(m) }
             }
-            if (write) rows.addView(writing(a) { m -> Ai.addByHand(a, p.id, m); choose(m) })
+            if (write) rows.addView(writing(a) { m -> Ai.tick(a, p.id, listOf(m)); choose(m) })
         }
-        fill(emptyList(), false)
-        return Ai.models(a, p, { state.visibility = View.GONE; fill(it, false) }, { why -> state.text = why; fill(emptyList(), true) })
+        val ticked = Ai.ticked(a, p.id)
+        fill(ticked, false)
+        if (ticked.isNotEmpty()) { state.visibility = View.GONE; return null }
+        return Ai.models(a, p, got = { state.visibility = View.GONE; fill(it, false) }, bad = { why -> state.text = why; fill(emptyList(), true) })
     }
 
-    /** A row to write a model's name in, ＋ at its end. */
-    private fun writing(a: Activity, go: (String) -> Unit): View {
+    /** A row to write a model's name in (its first child), ＋ at its end. */
+    fun writing(a: Activity, go: (String) -> Unit): LinearLayout {
         fun dp(v: Int) = Ui.dp(a, v)
         val e = EditText(a).apply {
             hint = "手填模型名"
@@ -68,7 +75,7 @@ object AiModels {
             imeOptions = EditorInfo.IME_ACTION_DONE
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         }
-        fun take() { e.text.toString().trim().takeIf { it.isNotEmpty() }?.let(go) }
+        fun take() { e.text.toString().trim().takeIf { it.isNotEmpty() }?.let { e.setText(""); go(it) } }
         e.setOnEditorActionListener { _: TextView, _, _ -> take(); true }
         return LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false
