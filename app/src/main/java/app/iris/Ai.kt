@@ -150,13 +150,16 @@ object Ai {
         @Volatile var stopped = false
             private set
         @Volatile internal var conn: HttpURLConnection? = null
+        internal val since = android.os.SystemClock.elapsedRealtime()
+        /** The model has sent some of its thinking. */
+        @Volatile internal var thought = false
         /** Nothing more is told once stopped. */
         fun stop() { stopped = true; val k = conn; if (k != null) io.execute { runCatching { k.disconnect() } } }
         internal fun tell(f: () -> Unit) { main.post { if (!stopped) f() } }
     }
 
     /** Why a request failed, in a few words for the screen. The service's own words are left out: they may quote the key. */
-    private class Failed(val why: String) : Exception(why)
+    private class Failed(val why: String, val code: Int = 0) : Exception(why)
 
     private fun open(c: Context, p: Provider, path: String, call: Call, typed: String? = null): HttpURLConnection {
         val key = typed ?: key(c, p.id) ?: throw Failed("需要重新填 API Key")
@@ -186,7 +189,25 @@ object Ai {
             in 300..399 -> "接口地址不对（$code）"
             in 500..599 -> "服务商出错（$code）"
             else -> "请求失败（$code）"
-        })
+        }, code)
+    }
+
+    /** Iris is on screen: in the background Android cuts its connections, and opens none. */
+    fun front() = runCatching {
+        val i = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(i)
+        i.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+    }.getOrDefault(true)
+
+    /**
+     * What tells a service's models not to think first, only where its guide has such a switch. Some
+     * of the models refuse it even so: they are asked again without.
+     */
+    private fun still(p: Provider): Pair<String, Any>? = when (runCatching { java.net.URI(p.base).host.lowercase() }.getOrNull()) {
+        "api.deepseek.com" -> "thinking" to JSONObject().put("type", "disabled")
+        "openrouter.ai" -> "reasoning" to JSONObject().put("effort", "none")
+        "api.siliconflow.cn" -> "enable_thinking" to false
+        else -> null
     }
 
     private fun run(p: Provider, what: String, call: Call, bad: (String) -> Unit, work: () -> Unit) {
@@ -203,7 +224,7 @@ object Ai {
                     is java.net.UnknownHostException, is java.net.ConnectException -> "连不上服务商"
                     else -> "连接中断"
                 }
-                Diag.add("Iris", "error", "", url, "AI：$what，$why（${e.javaClass.simpleName}）")
+                Diag.add("Iris", "error", "", url, "AI：$what，$why（${e.javaClass.simpleName}，${(android.os.SystemClock.elapsedRealtime() - call.since) / 1000} 秒${if (call.thought) "，收到过思考" else ""}）")
                 call.tell { bad(why) }
             } finally {
                 runCatching { call.conn?.disconnect() }
@@ -229,12 +250,16 @@ object Ai {
     /**
      * Asks [model]. [part]: the answer so far, as it comes. [done]: the whole of it; true: the
      * service cut it short at its longest. [messages]: (role, words); [images] (data: addresses) go
-     * with the last.
+     * with the last. [quick]: without thinking first, where that can be told. A connection lost
+     * before any of the answer came is made once more, when Iris is on screen.
      */
-    fun ask(c: Context, p: Provider, model: String, messages: List<Pair<String, String>>, images: List<String> = emptyList(),
+    fun ask(c: Context, p: Provider, model: String, messages: List<Pair<String, String>>, images: List<String> = emptyList(), quick: Boolean = false,
             part: (String) -> Unit, done: (String, Boolean) -> Unit, bad: (String) -> Unit): Call {
         val call = Call()
-        run(p, "提问", call, bad) {
+        var calm = if (quick) still(p) else null
+        var again = true
+        val all = StringBuilder()
+        fun once() {
             val k = open(c, p, "/chat/completions", call)
             k.requestMethod = "POST"
             k.doOutput = true
@@ -247,18 +272,17 @@ object Ai {
                         images.forEach { put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", it))) }
                     }))
                 }
-            }).toString().toByteArray()
+            }).apply { calm?.let { (n, v) -> put(n, v) } }.toString().toByteArray()
             k.setFixedLengthStreamingMode(body.size)
             k.outputStream.use { it.write(body) }
             check(k, images.isNotEmpty())
-            val all = StringBuilder()
             val plain = StringBuilder()
             var end: String? = null
             var told = 0L
             k.inputStream.bufferedReader().use { r ->
                 while (true) {
                     val line = r.readLine() ?: break
-                    if (call.stopped) return@run
+                    if (call.stopped) return
                     // Not a stream after all: the whole answer as one JSON.
                     if (!line.startsWith("data:")) { if (!line.startsWith(":") && !line.startsWith("event:")) plain.append(line); continue }
                     val d = line.substring(5).trim()
@@ -266,7 +290,9 @@ object Ai {
                     val o = runCatching { JSONObject(d) }.getOrNull() ?: continue
                     if (o.has("error") && !o.isNull("error")) throw Failed("服务商中途出错")
                     val ch = o.optJSONArray("choices")?.optJSONObject(0) ?: continue
-                    words(ch.optJSONObject("delta"))?.let { all.append(it) }
+                    val delta = ch.optJSONObject("delta")
+                    if (!call.thought && delta != null && listOf("reasoning_content", "reasoning").any { !delta.isNull(it) && delta.optString(it).isNotEmpty() }) call.thought = true
+                    words(delta)?.let { all.append(it) }
                     if (!ch.isNull("finish_reason")) end = ch.optString("finish_reason")
                     // At most some 15 times a second: the screen lays the whole answer out each time.
                     val now = android.os.SystemClock.uptimeMillis()
@@ -277,10 +303,27 @@ object Ai {
                 words(ch.optJSONObject("message"))?.let { all.append(it) }
                 end = ch.optString("finish_reason", "stop")
             }
+            // Ended with neither an answer nor a word that it is the end: cut.
+            if (all.isEmpty() && plain.isEmpty() && end == null) throw java.io.EOFException()
             if (all.isBlank()) throw Failed("没有回答")
             // What came stays on screen, and is said to be incomplete.
             val s = all.toString()
             call.tell { done(s, end == null || end == "length") }
+        }
+        run(p, "提问", call, bad) {
+            while (!call.stopped) try {
+                once()
+                break
+            } catch (e: Failed) {
+                if (calm == null || e.code !in listOf(400, 422)) throw e
+                calm = null
+            } catch (e: java.io.IOException) {
+                val none = e is java.net.UnknownHostException || e is java.net.ConnectException
+                if (!again || all.isNotEmpty() || call.stopped || e is java.net.SocketTimeoutException || (none && front())) throw e
+                again = false
+                runCatching { call.conn?.disconnect() }
+                do Thread.sleep(1000) while (!call.stopped && !front())
+            }
         }
         return call
     }

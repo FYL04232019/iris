@@ -137,6 +137,8 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
 
     private fun ask(words: String) {
         if (words.isEmpty() || talk.busy) return
+        // On the home page, what is found on the phone needs no AI.
+        if (read == null && talk.findSites(a.applicationContext, words)) { input.setText(""); sheet.toEnd(); return }
         val (p, m) = Ai.using(a) ?: run { pick(); return }
         // 总结页面 leaves what is being written.
         if (words == input.text.toString().trim()) input.setText("")
