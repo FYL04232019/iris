@@ -31,12 +31,12 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
     private var growing: TextView? = null
 
     // ---- the box to write in: one line high; while it is written in, the model and 发送 under the words ----
-    private val sumUp = Ui.text(a, "总结这页", 14f, Ui.FG, bold = true).apply {
+    private val sumUp = Ui.text(a, "总结页面", 14f, Ui.FG, bold = true).apply {
         gravity = Gravity.CENTER
         setPadding(dp(16), 0, dp(16), 0)
         background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1F000000),
             Ui.round(a, 0, 16).apply { setStroke(dp(1), Ui.LINE) }, Ui.round(a, Ui.CARD, 16))
-        setOnClickListener { ask("总结这页") }
+        setOnClickListener { ask("总结页面") }
     }
     private val input = EditText(a).apply {
         hint = "发送消息"
@@ -138,7 +138,8 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
     private fun ask(words: String) {
         if (words.isEmpty() || talk.busy) return
         val (p, m) = Ai.using(a) ?: run { pick(); return }
-        input.setText("")
+        // 总结页面 leaves what is being written.
+        if (words == input.text.toString().trim()) input.setText("")
         val c = a.applicationContext
         if (read != null) { val n = pics; light(0); talk.askPage(c, p, m, words, n, read) } else talk.askSites(c, p, m, words)
         sheet.toEnd()
@@ -163,7 +164,9 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         name()
         send.foreground = Centered(Ico.of(a, if (talk.busy) R.drawable.ic_stop else R.drawable.ic_send, Ui.CARD), dp(20))
         send.contentDescription = if (talk.busy) "停止" else "发送"
-        sumUp.visibility = if (read != null && talk.items.isEmpty()) View.VISIBLE else View.GONE
+        sumUp.visibility = if (read != null) View.VISIBLE else View.GONE
+        sumUp.isEnabled = !talk.busy
+        sumUp.alpha = if (talk.busy) 0.38f else 1f
         val follow = sheet.atEnd()
         growing = null
         val box = sheet.box
