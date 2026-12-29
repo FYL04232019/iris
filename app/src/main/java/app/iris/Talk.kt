@@ -66,8 +66,8 @@ class Talk(val url: String?) {
                 val n = page.images.size
                 // Fewer than there are to send now: the question goes all the same, and it is said.
                 val lost = minOf(pics, page.pictures) - n
-                if (n > 0) items += Item(Kind.NOTE, "附 $n 张图片" + if (lost > 0) "，$lost 张取不到" else "")
-                else if (lost > 0) items += Item(Kind.NOTE, "图片取不到，只发了文字")
+                if (n > 0) items += Item(Kind.NOTE, "附 $n 张图片" + if (lost > 0) "，$lost 张读取失败" else "")
+                else if (lost > 0) items += Item(Kind.NOTE, "图片读取失败，仅发送文字")
                 val it = Item(Kind.AI, "")
                 items += it
                 onChange?.invoke(false)
