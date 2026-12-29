@@ -91,7 +91,9 @@ class SettingsActivity : Activity() {
         item(nav, "导入导航", "从文件恢复站点和标签", icon = R.drawable.ic_import) { importNav() }
         item(nav, "导出导航", "把站点和标签存成文件", icon = R.drawable.ic_export) { exportNav() }
         label("AI", 14)
-        item(card(), "服务商", Ai.ready(this).joinToString("、") { it.name }.ifEmpty { "未设置" }, icon = R.drawable.ic_ai, more = true) { providers() }
+        val ai = card()
+        item(ai, "服务商", Ai.ready(this).joinToString("、") { it.name }.ifEmpty { "未设置" }, icon = R.drawable.ic_ai, more = true) { providers() }
+        item(ai, "提示词", if (Talk.prompt(this) == Talk.PROMPT) "默认" else "已修改", icon = R.drawable.ic_edit, more = true) { prompt() }
     }
 
     // ---- AI: the services, a key for each ----
@@ -104,6 +106,27 @@ class SettingsActivity : Activity() {
         Ai.all(this).forEach { p -> rows.item(p.name, if (Ai.hasKey(this, p.id)) "已设置" else "未设置", trail = Rows.arrow(this)) { AiProvider.show(this, p, ::providers) } }
         rows.item("自定义", trail = Rows.arrow(this)) { AiProvider.show(this, null, ::providers) }
         body.addView(rows, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(this@SettingsActivity, 4) })
+    }
+
+    /** How AI answers about a page, in the user's own words. 恢复默认 only writes it back in the box. */
+    private fun prompt() {
+        val c = this
+        Sheet(c, "提示词").apply {
+            val e = field("", Talk.prompt(c)).apply {
+                isSingleLine = false
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                gravity = Gravity.TOP
+                minLines = 5
+                setLineSpacing(0f, 1.2f)
+                background = Ui.round(c, Ui.CARD, 16)
+                val p = Ui.dp(c, 16)
+                setPadding(p, p, p, p)
+                contentDescription = "提示词"
+            }
+            e.layoutParams = e.layoutParams.apply { height = -2 }
+            buttons("取消" to { true }, "保存" to { Talk.setPrompt(c, e.text.toString()); main(); true })
+            aside("恢复默认") { e.setText(Talk.PROMPT); e.setSelection(e.length()) }
+        }.show()
     }
 
     // Export / import: a JSON file the user picks (Android's own file picker). The home page draws itself again on coming back to it.

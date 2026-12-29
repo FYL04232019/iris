@@ -585,9 +585,21 @@ class Sheet(val a: Activity, title: String?) {
         }
     }
 
+    private var acts: LinearLayout? = null
+    /** One more button at the left of [buttons] (called after them), which keeps the sheet. */
+    fun aside(label: String, go: () -> Unit) {
+        acts?.addView(Ui.text(a, label, 14f, Ui.ACCENT, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0)
+            background = Ui.ripple(a)
+            setOnClickListener { go() }
+        }, 0, LinearLayout.LayoutParams(-2, Ui.dp(a, 40)))
+    }
+
     /** The buttons, right-aligned; the last is the main one. A button returning false keeps the sheet. [left]: one more on the left. */
     fun buttons(vararg b: Pair<String, () -> Boolean>, left: Pair<String, () -> Unit>? = null, danger: Boolean = false) {
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
+        acts = row
         if (left != null) row.addView(Ui.text(a, left.first, 14f, Ui.DANGER, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 12), 0)

@@ -501,7 +501,7 @@ class BrowserActivity : Activity() {
             when {
                 !Nav.same(m.optString("url"), u) -> bad("网页已经换了，请关掉再打开")
                 text.isBlank() -> bad("这个页面没有文字")
-                else -> ok(Talk.Page(m.optString("title"), text, m.optBoolean("cut")))
+                else -> ok(Talk.Page(m.optString("title"), text, m.optBoolean("cut"), m.optInt("pictures")))
             }
         }
         if (runCatching { port.postMessage(org.json.JSONObject().put("text", id).put("max", Talk.MAX)) }.isFailure) { reads.remove(id); bad("这个页面读不到文字"); return }
