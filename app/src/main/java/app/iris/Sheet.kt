@@ -265,6 +265,9 @@ class Sheet(val a: Activity, title: String?) {
         last = row
     }
 
+    /** [box] is as high as the room there is, even with little in it (which can then be in its middle). */
+    fun roomy() { scroll.isFillViewport = true }
+
     /** What [box] holds scrolls to its end. */
     fun toEnd() { scroll.post { scroll.scrollTo(0, box.height) } }
     /** Its end is in sight (what comes at the end is to be followed). */

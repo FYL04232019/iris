@@ -24,8 +24,9 @@ import android.widget.TextView
  */
 class AiPanel(private val a: Activity, private val talk: Talk, title: String, host: String?,
               private val read: ((Int, (Talk.Page) -> Unit, (String) -> Unit) -> Unit)?, private val open: (Site) -> Unit) {
-    private val sheet = Sheet(a, title).apply { tall = true; if (host != null) under(host) }
-    private val hint = if (read != null) "问这页" else "找收藏"
+    private val sheet = Sheet(a, title).apply { tall = true; roomy(); if (host != null) under(host) }
+    /** In the sheet's middle until something is asked; the box to write in has no hint, but tells a screen reader this. */
+    private val hello = if (read != null) "想了解什么？" else "想找哪个网站？"
     /** The last answer's words, while they grow. */
     private var growing: TextView? = null
 
@@ -34,11 +35,16 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         gravity = Gravity.CENTER
         setPadding(dp(16), 0, dp(16), 0)
         background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1F000000),
-            Ui.round(a, 0, 8).apply { setStroke(dp(1), Ui.LINE) }, Ui.round(a, Ui.CARD, 8))
+            Ui.round(a, 0, 16).apply { setStroke(dp(1), Ui.LINE) }, Ui.round(a, Ui.CARD, 16))
         setOnClickListener { ask("总结这页") }
     }
     private val input = EditText(a).apply {
-        hint = this@AiPanel.hint
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(v: View, i: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(v, i)
+                i.hintText = hello
+            }
+        }
         textSize = 14f
         setTextColor(Ui.FG)
         background = null
@@ -81,7 +87,6 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) name() }
     }.apply {
         background = Ui.round(a, Ui.CARD, 26)
-        elevation = dp(2).toFloat()
         addView(input, FrameLayout.LayoutParams(-1, -2))
         addView(model, FrameLayout.LayoutParams(-2, dp(36), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(12); bottomMargin = dp(8); rightMargin = dp(56) })
         addView(picture, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(52); bottomMargin = dp(8) })
@@ -101,7 +106,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         picture.addView(View(a).apply { foreground = Centered(Ico.of(a, R.drawable.ic_image, col), dp(22)) }, LinearLayout.LayoutParams(dp(24), dp(24)))
         if (n > 0) picture.addView(Ui.text(a, "$n", 14f, col, bold = true), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
         picture.background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1F000000),
-            if (n > 0) Ui.round(a, LIT, 18) else null, Ui.round(a, Ui.CARD, 18))
+            Ui.round(a, if (n > 0) LIT else TAG, 18), null)
         picture.contentDescription = if (n > 0) "带 $n 张图片" else "带上图片"
         picture.isSelected = n > 0
         picture.layoutParams = picture.layoutParams.apply { width = dp(if (n > 0) 56 else 36) }
@@ -168,6 +173,11 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         growing = null
         val box = sheet.box
         box.removeAllViews()
+        if (talk.items.isEmpty()) box.addView(Ui.text(a, hello, 22f, Ui.FG).apply {
+            gravity = Gravity.CENTER
+            // Too little room over a high keyboard: not squeezed in.
+            addOnLayoutChangeListener { v, _, t, _, b, _, _, _, _ -> v.alpha = if (b - t < dp(48)) 0f else 1f }
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
         talk.items.forEach { i -> box.addView(view(i), place(i)) }
         if (talk.busy && talk.items.lastOrNull()?.kind == Talk.Kind.ME) box.addView(bubble("…"), place(null))
         if (follow || talk.busy) sheet.toEnd()
@@ -208,7 +218,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
 
     companion object {
         private val TAG = 0xFFE3E8F7.toInt()
-        private val LIT = 0xFFD3E8F0.toInt()
+        private val LIT = 0xFFAFDAE7.toInt()
 
         /** The little an answer is marked up with: headings, **bold**, `code` and lists. Links stay words. */
         fun format(s: String): CharSequence {
