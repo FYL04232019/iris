@@ -69,13 +69,16 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         clipToOutline = true
         setOnClickListener { if (talk.busy) talk.stop() else ask(input.text.toString().trim()) }
     }
-    /** The page's pictures go with the next question: how many (0: none do). */
+    /** How many pictures would go with a question now, as the page last said (0: none, or not known yet). */
     private var pics = 0
     private val picture = LinearLayout(a).apply {
         gravity = Gravity.CENTER
         visibility = if (read != null) View.VISIBLE else View.GONE
-        setOnClickListener { if (pics > 0) light(0) else read?.invoke(0, { p ->
-            if (p.pictures > 0) light(minOf(p.pictures, Talk.PICS)) else say("网页上没有图片") }, ::say) }
+        setOnClickListener {
+            Ai.setLook(a, !Ai.look(a))
+            light()
+            if (Ai.look(a)) read?.invoke(0, { p -> count(p); if (p.pictures == 0) say("网页上没有图片") }, ::say)
+        }
     }
     /** 思考, right of the model: lit, it thinks before it answers. Only where it can be turned on and off. */
     private val think = View(a).apply {
@@ -101,16 +104,20 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
 
     private fun say(t: String) = android.widget.Toast.makeText(a, t, android.widget.Toast.LENGTH_SHORT).show()
 
-    private fun light(n: Int) {
-        pics = n
-        val col = if (n > 0) Ui.ACCENT else Ui.MUTED
+    private fun count(p: Talk.Page) { pics = minOf(p.pictures, Talk.PICS); light() }
+
+    /** The pictures' button: lit until tapped again, on every page; then how many go. */
+    private fun light() {
+        val on = Ai.look(a)
+        val n = if (on) pics else 0
+        val col = if (on) Ui.ACCENT else Ui.MUTED
         picture.removeAllViews()
         picture.addView(View(a).apply { foreground = Centered(Ico.of(a, R.drawable.ic_image, col), dp(22)) }, LinearLayout.LayoutParams(dp(24), dp(24)))
         if (n > 0) picture.addView(Ui.text(a, "$n", 14f, col, bold = true), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
         picture.background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1F000000),
-            Ui.round(a, if (n > 0) LIT else TAG, 18), null)
-        picture.contentDescription = if (n > 0) "带 $n 张图片" else "带上图片"
-        picture.isSelected = n > 0
+            Ui.round(a, if (on) LIT else TAG, 18), null)
+        picture.contentDescription = if (n > 0) "带 $n 张图片" else if (on) "带图片" else "带上图片"
+        picture.isSelected = on
         picture.layoutParams = picture.layoutParams.apply { width = dp(if (n > 0) 56 else 36) }
         spread()
     }
@@ -126,7 +133,7 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
 
     private fun spread() {
         // What is at the right of the words, or of the model: 发送, and the pictures' button.
-        val end = 52 + if (read == null) 0 else if (pics > 0) 60 else 40
+        val end = 52 + if (read == null) 0 else if (pics > 0 && Ai.look(a)) 60 else 40
         val on = input.hasFocus() || input.text.isNotEmpty() || picking
         model.visibility = if (on) View.VISIBLE else View.GONE
         val can = read != null && Ai.using(a)?.let { (p, m) -> Ai.thinks(a, p, m) } == true
@@ -148,8 +155,9 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         talk.onChange = { more -> if (more) grow() else paint() }
         sheet.onClose { talk.onChange = null }
         paint()
-        light(0)
+        light()
         bulb()
+        if (Ai.look(a)) read?.invoke(0, ::count, { })
         sheet.show()
         toLast()
     }
@@ -162,7 +170,10 @@ class AiPanel(private val a: Activity, private val talk: Talk, title: String, ho
         // 总结页面 leaves what is being written.
         if (words == input.text.toString().trim()) input.setText("")
         val c = a.applicationContext
-        if (read != null) { val n = pics; light(0); talk.askPage(c, p, m, words, n, read) } else talk.askSites(c, p, m, words)
+        if (read != null) {
+            // As many as there are by then: more may have loaded.
+            talk.askPage(c, p, m, words, if (Ai.look(a)) Talk.PICS else 0) { n, ok, bad -> read.invoke(n, { count(it); ok(it) }, bad) }
+        } else talk.askSites(c, p, m, words)
         sheet.toEnd()
     }
 

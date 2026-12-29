@@ -54,7 +54,7 @@ class Talk(val url: String?) {
         return ++turn
     }
 
-    /** About a page: [read] gives its words now, and [pics] of its pictures, or why not. */
+    /** About a page: [read] gives its words now, and [pics] of its pictures at most, or why not. */
     fun askPage(c: Context, p: Ai.Provider, model: String, words: String, pics: Int = 0, read: (Int, (Page) -> Unit, (String) -> Unit) -> Unit) {
         if (busy) return
         // What was said before, for the next question to go on from (the last 12 at most).
@@ -62,10 +62,12 @@ class Talk(val url: String?) {
             .map { (if (it.kind == Kind.ME) "user" else "assistant") to it.text }
         val mine = begin(words)
         read(pics, { page ->
-            if (mine == turn && pics > 0 && page.images.isEmpty()) end(Item(Kind.NOTE, "图片取不到"))
-            else if (mine == turn) {
+            if (mine == turn) {
                 val n = page.images.size
-                if (n > 0) items += Item(Kind.NOTE, "附 $n 张图片" + if (n < pics) "，${pics - n} 张取不到" else "")
+                // Fewer than there are to send now: the question goes all the same, and it is said.
+                val lost = minOf(pics, page.pictures) - n
+                if (n > 0) items += Item(Kind.NOTE, "附 $n 张图片" + if (lost > 0) "，$lost 张取不到" else "")
+                else if (lost > 0) items += Item(Kind.NOTE, "图片取不到，只发了文字")
                 val it = Item(Kind.AI, "")
                 items += it
                 onChange?.invoke(false)

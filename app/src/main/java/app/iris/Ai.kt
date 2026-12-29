@@ -205,6 +205,10 @@ object Ai {
     fun think(c: Context) = prefs(c).getBoolean("think", false)
     fun setThink(c: Context, on: Boolean) = prefs(c).edit().putBoolean("think", on).apply()
 
+    /** The page's pictures go with every question, as last set (off until then). */
+    fun look(c: Context) = prefs(c).getBoolean("look", false)
+    fun setLook(c: Context, on: Boolean) = prefs(c).edit().putBoolean("look", on).apply()
+
     private const val OPENROUTER = "openrouter.ai"
     private fun host(p: Provider) = runCatching { java.net.URI(p.base).host.lowercase() }.getOrNull()
 
