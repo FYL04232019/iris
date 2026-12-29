@@ -19,6 +19,8 @@ object Look {
     const val GRID = "grid"
     /** Sites as coloured strips, n to a row. */
     fun strips(n: Int) = "strip$n"
+    /** Sites as coloured strips, each as wide as its name, as many to a row as fit. */
+    const val AUTO = "auto"
 
     private fun prefs(c: Context) = c.getSharedPreferences("look", Context.MODE_PRIVATE)
 

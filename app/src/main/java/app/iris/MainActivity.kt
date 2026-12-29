@@ -415,7 +415,9 @@ class MainActivity : Activity() {
         }
         // Then the blocks: a row of tags as the heading (tap a tag: show only it; long press: the
         // block's sheet; drag: move the block), its sites under it. Untagged sites come first, bare.
-        val cols = Look.columns(c)
+        // 自适应: strips as three to a row has them, but each as wide as its name.
+        val auto = Look.layout(c) == Look.AUTO
+        val cols = if (auto) 3 else Look.columns(c)
         (if (at != null) Nav.under(at, all) else all.filter { only == null || only in it.tags }).forEach { sec ->
             if (sec.tags.isNotEmpty()) {
                 val (pill, parts) = Tags.pill(c, sec.tags)
@@ -444,7 +446,11 @@ class MainActivity : Activity() {
                     if (cols == 0 && Look.hidesSite(c, st)) Look.blur(v)
                 }
             }
-            if (cols == 0) grid(views, 0) else stripRows(views, cols)
+            when {
+                auto -> list.addView(Wrap(c).apply { views.forEach { addView(it) } }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 6) })
+                cols == 0 -> grid(views, 0)
+                else -> stripRows(views, cols)
+            }
         }
         if (Nav.sites.isEmpty()) list.addView(Ui.text(c, "还没有站点。点右下角 + 添加。", 13f, textMuted()).apply { gravity = Gravity.CENTER; shade(this) },
             LinearLayout.LayoutParams(-1, Ui.dp(c, 80)).apply { topMargin = Ui.dp(c, 24) })
@@ -500,6 +506,39 @@ class MainActivity : Activity() {
             chunk.forEachIndexed { k, v -> row.addView(v, LinearLayout.LayoutParams(0, h, 1f).apply { if (k > 0) leftMargin = gap }) }
             repeat(cols - chunk.size) { row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = gap }) }
             list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) Ui.dp(c, 6) else down })
+        }
+    }
+
+    /** 自适应: strips in their order, each as wide as its name (the whole row at most), the rows' ends left open. */
+    private class Wrap(c: android.content.Context) : android.view.ViewGroup(c) {
+        private val gap = Ui.dp(c, 8)
+        private val down = Ui.dp(c, 12)
+        private val h = Ui.dp(c, 40)
+
+        // Not clipped: the strips' shadows fall a little below them.
+        init { clipChildren = false }
+
+        /** Tells where each strip goes in [max]; returns the height of them all. */
+        private fun place(max: Int, put: (View, Int, Int) -> Unit): Int {
+            var x = 0
+            var y = 0
+            for (i in 0 until childCount) {
+                val v = getChildAt(i)
+                if (x > 0 && x + v.measuredWidth > max) { x = 0; y += h + down }
+                put(v, x, y)
+                x += v.measuredWidth + gap
+            }
+            return if (childCount == 0) 0 else y + h
+        }
+
+        override fun onMeasure(w: Int, hs: Int) {
+            val max = MeasureSpec.getSize(w)
+            for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+            setMeasuredDimension(max, place(max) { _, _, _ -> })
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            place(r - l) { v, x, y -> v.layout(x, y, x + v.measuredWidth, y + h) }
         }
     }
 
@@ -698,10 +737,10 @@ class MainActivity : Activity() {
             else { val v = col or 0xFF000000.toInt(); Look.setColor(c, v); applyLook(); colorPreview.setBackgroundColor(v); paintDots() }
             true
         }
-        // 站点排法: four tiles, each a small drawing of the layout.
+        // 站点排法: five tiles, each a small drawing of the layout.
         s.label("布局")
-        val layouts = listOf(Look.GRID, Look.strips(1), Look.strips(2), Look.strips(3))
-        pickTiles(s, listOf("网格", "一列", "两列", "三列").mapIndexed { i, name ->
+        val layouts = listOf(Look.GRID, Look.strips(1), Look.strips(2), Look.strips(3), Look.AUTO)
+        pickTiles(s, listOf("网格", "一列", "两列", "三列", "自适应").mapIndexed { i, name ->
             name to View(c).apply { setBackgroundColor(Color.WHITE); background = LayoutSketch(c, i) }
         }, layouts.indexOf(Look.layout(c)).coerceAtLeast(0)) { i -> Look.setLayout(c, layouts[i]); render() }
         // 首屏: what comes before the home page when Iris starts, as cards too (each its picture).
@@ -737,7 +776,7 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Tiles to pick one of, four to a row: a preview over a two-character name; the picked one
+     * Tiles to pick one of, all in one row: a preview over a short name; the picked one
      * outlined in the accent colour, a tick in its corner. Returns nothing: [onPick] is told.
      */
     private fun pickTiles(s: Sheet, items: List<Pair<String, View>>, chosen: Int, onPick: (Int) -> Unit) {
@@ -785,7 +824,7 @@ class MainActivity : Activity() {
         s.box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(c, 4); bottomMargin = Ui.dp(c, 8) })
     }
 
-    /** A small drawing of how the sites are laid out: icons in a grid, or bars in 1–3 columns. */
+    /** A small drawing of how the sites are laid out: icons in a grid, bars in 1–3 columns, or bars of uneven widths. */
     private class LayoutSketch(private val c: android.content.Context, private val kind: Int) : android.graphics.drawable.Drawable() {
         private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9DB4CC.toInt() }
         override fun draw(cv: android.graphics.Canvas) {
@@ -800,6 +839,13 @@ class MainActivity : Activity() {
                 for (r in 0 until 2) for (k in 0 until 3) {
                     val x = x0 + k * (sz + gap); val y = y0 + r * (sz + gap)
                     cv.drawRoundRect(x, y, x + sz, y + sz, 3 * d, 3 * d, p)
+                }
+            } else if (kind == 4) {
+                val bh = 7 * d
+                val x0 = b.exactCenterX() - 20 * d; val y0 = b.exactCenterY() - (3 * bh + 2 * gap) / 2
+                listOf(listOf(12, 25), listOf(20, 14), listOf(9, 12, 13)).forEachIndexed { r, widths ->
+                    var x = x0; val y = y0 + r * (bh + gap)
+                    widths.forEach { cv.drawRoundRect(x, y, x + it * d, y + bh, 3 * d, 3 * d, p); x += it * d + gap }
                 }
             } else {
                 val w = 40 * d; val bh = 7 * d
