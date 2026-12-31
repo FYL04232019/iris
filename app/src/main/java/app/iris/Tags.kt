@@ -218,34 +218,46 @@ object Tags {
     }
 
     /**
-     * A block's site count, in Iris's own mark: its ring open at the upper right with the dot in the
-     * opening, in the colour of the block's last tag, the number inside. [light]: on a light
-     * background (dark number); else a white number, the ring and number with a soft shadow.
+     * A block's site count: a ring open at the upper right with the app icon's star in the opening,
+     * its points rounded as the ring's ends, in the colour of the block's last tag, the number inside.
+     * [light]: on a light background (dark number); else a white number, the ring and number with a soft shadow.
      */
     class Count(private val c: Context, private val n: Int, private val c1: Int, private val c2: Int, private val light: Boolean) :
         android.graphics.drawable.Drawable() {
         private val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             style = android.graphics.Paint.Style.STROKE; strokeCap = android.graphics.Paint.Cap.ROUND
         }
-        private val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val star = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.FILL_AND_STROKE; strokeJoin = android.graphics.Paint.Join.ROUND
+        }
         private val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = android.graphics.Paint.Align.CENTER; typeface = heavy()
         }
 
         override fun draw(cv: android.graphics.Canvas) {
             val b = bounds
-            // The app icon's drawing, 52 units square (its 108 canvas from 28 to 80).
+            // Drawn 52 units square (the app icon's 108 canvas from 28 to 80).
             val u = minOf(b.width(), b.height()) / 52f
             val ox = b.exactCenterX() - 26 * u; val oy = b.exactCenterY() - 26 * u
             fun X(v: Float) = ox + (v - 28) * u
             fun Y(v: Float) = oy + (v - 28) * u
             val shader = android.graphics.LinearGradient(0f, Y(30f), 0f, Y(78f), c1, c2, android.graphics.Shader.TileMode.CLAMP)
             val shadow = if (light) 0 else 0x73000000
-            ring.shader = shader; dot.shader = shader
+            ring.shader = shader; star.shader = shader
             ring.strokeWidth = 7.5f * u
-            if (shadow != 0) { ring.setShadowLayer(1.5f * u, 0f, 1f * u, shadow); dot.setShadowLayer(1.5f * u, 0f, 1f * u, shadow) }
+            if (shadow != 0) { ring.setShadowLayer(1.5f * u, 0f, 1f * u, shadow); star.setShadowLayer(1.5f * u, 0f, 1f * u, shadow) }
             cv.drawArc(X(33f), Y(33f), X(75f), Y(75f), -9f, 288f, false, ring)
-            cv.drawCircle(X(68.849f), Y(39.151f), 5.5f * u, dot)
+            // A slim star, and a round line about it that rounds its points: 8.85 from the middle to each.
+            val x = 70.7f; val y = 37.3f; val r = 7.75f; val k = 1.43f
+            star.strokeWidth = 2.2f * u
+            cv.drawPath(android.graphics.Path().apply {
+                moveTo(X(x), Y(y - r))
+                quadTo(X(x + k), Y(y - k), X(x + r), Y(y))
+                quadTo(X(x + k), Y(y + k), X(x), Y(y + r))
+                quadTo(X(x - k), Y(y + k), X(x - r), Y(y))
+                quadTo(X(x - k), Y(y - k), X(x), Y(y - r))
+                close()
+            }, star)
             val s = if (n > 99) "99+" else n.toString()
             text.textSize = (when (s.length) { 1 -> 20f; 2 -> 17f; else -> 12f }) * u
             text.color = if (light) Ui.FG else android.graphics.Color.WHITE
@@ -253,8 +265,8 @@ object Tags {
             cv.drawText(s, X(54f), Y(54f) - (text.descent() + text.ascent()) / 2, text)
         }
 
-        override fun setAlpha(alpha: Int) { ring.alpha = alpha; dot.alpha = alpha; text.alpha = alpha }
-        override fun setColorFilter(cf: android.graphics.ColorFilter?) { ring.colorFilter = cf; dot.colorFilter = cf; text.colorFilter = cf }
+        override fun setAlpha(alpha: Int) { ring.alpha = alpha; star.alpha = alpha; text.alpha = alpha }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) { ring.colorFilter = cf; star.colorFilter = cf; text.colorFilter = cf }
         @Deprecated("Deprecated in Java")
         override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
