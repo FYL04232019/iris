@@ -1,19 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Iris: a ring open at the upper right, a dot in the opening (36° from it to each end of the ring);
-     orange, light at the top to deep at the bottom. 108dp canvas, inside the 66dp safe circle. -->
+<!-- Iris: seven see-through leaves round an opening at the upper right, a four-pointed star in it.
+     108dp canvas, inside the 66dp safe circle. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M57.285,33.259 A21,21 0 1,0 74.741,50.715" android:strokeWidth="8.5" android:strokeLineCap="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient android:type="linear" android:startX="54" android:startY="28" android:endX="54" android:endY="82"
-                android:startColor="#FFB03A" android:endColor="#F0412E"/>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M62.849,39.151 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="54" android:startY="28" android:endX="54" android:endY="82"
-                android:startColor="#FFB03A" android:endColor="#F0412E"/>
-        </aapt:attr>
-    </path>
+    <path android:fillColor="#FFC63D" android:fillAlpha="0.88" android:pathData="M79.75,41.44 C84.71,51.84 76.74,65.66 65.25,66.56 C60.29,56.16 68.26,42.34 79.75,41.44 Z"/>
+    <path android:fillColor="#FFA531" android:fillAlpha="0.88" android:pathData="M81.09,63.33 C77.24,74.19 61.84,78.32 53.08,70.83 C56.92,59.97 72.33,55.84 81.09,63.33 Z"/>
+    <path android:fillColor="#FF8330" android:fillAlpha="0.88" android:pathData="M66.56,79.75 C56.16,84.71 42.34,76.74 41.44,65.25 C51.84,60.29 65.66,68.26 66.56,79.75 Z"/>
+    <path android:fillColor="#FB5F35" android:fillAlpha="0.88" android:pathData="M44.67,81.09 C33.81,77.24 29.68,61.84 37.17,53.08 C48.03,56.92 52.16,72.33 44.67,81.09 Z"/>
+    <path android:fillColor="#F0412E" android:fillAlpha="0.88" android:pathData="M28.25,66.56 C23.29,56.16 31.26,42.34 42.75,41.44 C47.71,51.84 39.74,65.66 28.25,66.56 Z"/>
+    <path android:fillColor="#E22F55" android:fillAlpha="0.88" android:pathData="M26.91,44.67 C30.76,33.81 46.16,29.68 54.92,37.17 C51.08,48.03 35.67,52.16 26.91,44.67 Z"/>
+    <path android:fillColor="#C9288A" android:fillAlpha="0.88" android:pathData="M41.44,28.25 C51.84,23.29 65.66,31.26 66.56,42.75 C56.16,47.71 42.34,39.74 41.44,28.25 Z"/>
+    <path android:fillColor="#FFB52E" android:pathData="M72.38,28.02 Q74.21,33.79 79.98,35.62 Q74.21,37.44 72.38,43.22 Q70.56,37.44 64.78,35.62 Q70.56,33.79 72.38,28.02 Z"/>
 </vector>
