@@ -47,7 +47,7 @@ class BrowserActivity : Activity() {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             // Shown: the site (its host; ⚠ before it when the page is not https). Editing: the whole address.
             setOnFocusChangeListener { _, has ->
-                if (has) { showBar(true); setText(Tabs.current?.let { Tabs.urls[it] } ?: ""); selectAll() } else showAddress()
+                if (has) { showBar(true); setText(Tabs.current?.let { Tabs.urls[it] }?.takeIf { it != BLANK } ?: ""); selectAll() } else showAddress()
             }
             setSingleLine()
             textSize = 14f
@@ -274,7 +274,7 @@ class BrowserActivity : Activity() {
         val now = android.os.SystemClock.elapsedRealtime()
         val again = crashedAt[session]?.let { now - it < 10_000 } == true
         crashedAt[session] = now
-        if (!session.isOpen) session.open(IrisApp.instance.runtime)
+        if (!session.isOpen) { begun -= session; session.open(IrisApp.instance.runtime) }
         if (again || !url.startsWith("http")) {
             Diag.iris(session, "网页进程又" + what + "，不再自动重开", url, "error")
             val esc = android.text.TextUtils.htmlEncode(url)
@@ -591,7 +591,8 @@ class BrowserActivity : Activity() {
         val u = Tabs.current?.let { urls[it] } ?: ""
         val uri = runCatching { android.net.Uri.parse(u) }.getOrNull()
         val web = uri?.scheme == "http" || uri?.scheme == "https"
-        address.setText(if (web && !uri?.host.isNullOrEmpty()) uri!!.host else u)
+        // A window with no address of its own (about:blank): empty.
+        address.setText(if (web && !uri?.host.isNullOrEmpty()) uri!!.host else if (u == BLANK) "" else u)
         val warn = web && uri?.scheme == "http"
         address.setCompoundDrawablesRelative(if (warn) Ico.of(this, R.drawable.ic_warning, Ui.FG).apply { setBounds(0, 0, Ui.dp(this@BrowserActivity, 20), Ui.dp(this@BrowserActivity, 20)) } else null, null, null, null)
         address.compoundDrawablePadding = Ui.dp(this, 8)
@@ -621,7 +622,17 @@ class BrowserActivity : Activity() {
         done(out)
     }
 
-    companion object { const val PICK = 7 }
+    companion object { const val PICK = 7; const val BLANK = "about:blank" }
+
+    /** Tabs whose first page has begun. Until then GeckoView reports the empty page every new tab starts on. */
+    private val begun = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
+
+    /** That empty page, not one gone to: the tab keeps the address it is being opened on (as in Firefox). */
+    private fun isStart(s: GeckoSession, url: String): Boolean {
+        if (url == BLANK && s !in begun) return true
+        begun += s
+        return false
+    }
 
     /** Follows every tab, on screen or not: whether it can go back, and its address. */
     private fun watch(t: GeckoSession) {
@@ -659,7 +670,7 @@ class BrowserActivity : Activity() {
             override fun onNewSession(session: GeckoSession, uri: String): org.mozilla.geckoview.GeckoResult<GeckoSession> {
                 val t = Tabs.adopt(Tabs.isApp(session))
                 Diag.iris(session, "网页要开新标签 → " + Diag.tab(t), uri)
-                urls[t] = uri
+                urls[t] = Tabs.webOnly(uri)
                 watch(t)
                 return org.mozilla.geckoview.GeckoResult.fromValue(t)
             }
@@ -667,8 +678,10 @@ class BrowserActivity : Activity() {
             // The address the tab is at, whenever it changes (a page load, or the page changing it itself).
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url.isNullOrEmpty()) return
-                if (urls[session] != url) Diag.iris(session, "地址变了", url)
-                urls[session] = url
+                if (!isStart(session, url)) {
+                    if (urls[session] != url) Diag.iris(session, "地址变了", url)
+                    urls[session] = url
+                }
                 visits.location(url)
                 if (session === shown) runOnUiThread { showAddress() }
             }
@@ -682,7 +695,7 @@ class BrowserActivity : Activity() {
             }
             override fun onPageStart(session: GeckoSession, url: String) {
                 Diag.iris(session, "页面开始加载", url)
-                urls[session] = url
+                if (!isStart(session, url)) urls[session] = url
                 named.remove(session)
                 visits.start(url)
                 loading[session] = true

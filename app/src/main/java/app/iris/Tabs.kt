@@ -15,6 +15,9 @@ object Tabs {
     val list = mutableListOf<GeckoSession>()
     var onChange: (() -> Unit)? = null
 
+    /** The address a new tab is being opened on, to show until its page begins: a web page's; else none. */
+    fun webOnly(url: String?): String = url?.takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty()
+
     /** Which one is on screen. */
     var index = -1
         private set
@@ -77,7 +80,7 @@ object Tabs {
         Diag.iris(session, "新标签（Iris 打开）" + if (asApp) "，原生模式" else "", url.orEmpty())
         IrisApp.instance.testExtension?.let { watchClose(session, it) }
         place(session)
-        if (url != null) { Desktop.prepare(session, url); session.loadUri(url) }
+        if (url != null) { urls[session] = webOnly(url); Desktop.prepare(session, url); session.loadUri(url) }
         onChange?.invoke()
         return session
     }
@@ -146,6 +149,7 @@ object Tabs {
                 // (an opened one it refuses, and tabs.create fails with "not supported").
                 val session = GeckoSession()
                 Diag.iris(session, "新标签（扩展打开：GM_openInTab）", createDetails.url.orEmpty())
+                urls[session] = webOnly(createDetails.url)
                 if (scripted) this@Tabs.scripted.add(session)
                 watchClose(session, ext)
                 place(session)
