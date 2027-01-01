@@ -45,6 +45,33 @@ object Thumbs {
         Tabs.thumbs[s] = Bitmap.createScaledBitmap(bmp, w, h, true)
     }
 
+    /** The script whose own screen (home.html#<its id>) this tab is on; else none. */
+    fun script(s: GeckoSession): Script? {
+        val base = IrisApp.instance.testExtension?.metaData?.baseUrl ?: return null
+        val page = base.trimEnd('/') + "/home.html#"
+        val u = Tabs.urls[s]?.takeIf { it.startsWith(page) } ?: return null
+        val id = u.removePrefix(page).substringBefore('&')
+        return Scripts.list.find { it.id == id }
+    }
+
+    /** A script's icon, [dp] wide, its corners as on the home page (12 of 40); none: nothing. */
+    fun icon(c: Context, sc: Script, dp: Int): View? {
+        var v: View? = null
+        AppIcons.get(c, sc, Ui.dp(c, dp)) { bmp ->
+            // One fetched from an address comes later, or is kept from before: there by the next time.
+            v = ImageView(c).apply {
+                setImageBitmap(bmp)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, v.width * 0.3f)
+                }
+                if (Look.hidesApp(c, sc.id)) Look.blur(this)
+            }
+        }
+        return v
+    }
+
     fun view(c: Context, s: GeckoSession): View {
         if (Tabs.isHome(s)) return home(c)
         Tabs.thumbs[s]?.let { b -> return TopCrop(c).apply { setImageBitmap(b); setBackgroundColor(Color.WHITE) } }
@@ -54,9 +81,16 @@ object Thumbs {
             gravity = Gravity.CENTER
             setBackgroundColor(Ui.FIELD)
             setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 12), 0)
+            // A script's own screen: its icon (its name is over the card); never Iris's inner address.
+            val sc = script(s)
+            if (sc != null) {
+                val face = icon(c, sc, 40)
+                if (face != null) { addView(face, LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40))); return@apply }
+            }
             val icon = if (u.startsWith("http")) Icons.peek(c, u) else null
             if (icon != null) addView(ImageView(c).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32)).apply { bottomMargin = Ui.dp(c, 8) })
-            addView(Ui.text(c, if (u.startsWith("http")) Icons.host(u) else u, 12f, Ui.MUTED).apply {
+            addView(Ui.text(c, sc?.meta?.name ?: if (u.startsWith("http")) Icons.host(u) else u, 12f, Ui.MUTED).apply {
+                if (sc != null && Look.hidesApp(c, sc.id)) Look.blur(this)
                 gravity = Gravity.CENTER; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
             })
         }
@@ -169,7 +203,7 @@ class TabGrid(private val a: Activity, private val pick: (GeckoSession) -> Unit,
         grid.removeAllViews()
         val q = search.text.toString().trim().lowercase()
         val shown = Tabs.list.filter { s ->
-            q.isEmpty() || Tabs.titles[s].orEmpty().lowercase().contains(q) || Tabs.urls[s].orEmpty().lowercase().contains(q)
+            q.isEmpty() || (Thumbs.script(s)?.meta?.name ?: Tabs.titles[s].orEmpty()).lowercase().contains(q) || Tabs.urls[s].orEmpty().lowercase().contains(q)
         }
         val gap = Ui.dp(a, 12)
         val w = a.window.decorView.width.takeIf { it > 0 } ?: a.resources.displayMetrics.widthPixels
@@ -212,10 +246,12 @@ class TabGrid(private val a: Activity, private val pick: (GeckoSession) -> Unit,
             gravity = Gravity.CENTER_VERTICAL
             setPadding(Ui.dp(c, 10), 0, 0, 0)
         }
-        val icon = if (u.startsWith("http")) Icons.peek(c, u) else null
-        if (icon != null) top.addView(ImageView(c).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16)).apply { rightMargin = Ui.dp(c, 6) })
-        val name = if (Tabs.isHome(s)) "新标签页" else Tabs.titles[s]?.takeIf { it.isNotBlank() } ?: u.ifBlank { "新标签页" }
+        val sc = Thumbs.script(s)
+        val icon = if (sc != null) Thumbs.icon(c, sc, 16) else if (u.startsWith("http")) Icons.peek(c, u)?.let { b -> ImageView(c).apply { setImageBitmap(b) } } else null
+        if (icon != null) top.addView(icon, LinearLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16)).apply { rightMargin = Ui.dp(c, 6) })
+        val name = if (Tabs.isHome(s)) "新标签页" else sc?.meta?.name ?: Tabs.titles[s]?.takeIf { it.isNotBlank() } ?: u.ifBlank { "新标签页" }
         top.addView(Ui.text(c, name, 12f, Ui.FG).apply {
+            if (sc != null && Look.hidesApp(c, sc.id)) Look.blur(this)
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(Ico.view(c, R.drawable.ic_close, Ui.MUTED, 18).apply {

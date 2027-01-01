@@ -112,7 +112,13 @@ object Tabs {
         onChange?.invoke()
     }
 
+    // Tabs a page or a script opened, not shown yet: they come over a page whose picture nobody took.
+    private val arriving = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
+    /** True once for each: the tab on screen is about to be covered by one it did not expect. */
+    fun arrived(s: GeckoSession) = arriving.remove(s)
+
     private fun showWhenOpen(session: GeckoSession) {
+        arriving += session
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         fun whenOpen(tries: Int) {
             if (session.isOpen || tries == 0) onChange?.invoke() else main.postDelayed({ whenOpen(tries - 1) }, 50)
@@ -131,6 +137,7 @@ object Tabs {
         thumbs.remove(session)
         homes.remove(session)
         scripted.remove(session)
+        arriving.remove(session)
         session.close()
         onChange?.invoke()
     }

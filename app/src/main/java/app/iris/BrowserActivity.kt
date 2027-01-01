@@ -169,6 +169,14 @@ class BrowserActivity : Activity() {
             return
         }
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
+        // A tab the page (or a script) opened: first a picture of the one it covers, then over to it.
+        if (leaving) return
+        val left = shown
+        if (Tabs.arrived(s) && resumed && left != null && left in Tabs.list && view.width > 0) {
+            leaving = true
+            capture(left) { leaving = false; show() }
+            return
+        }
         // 阅读 is the tab's that was on screen: another tab ends it.
         reader.session?.let { if (it !== s) reader.stop() }
         // The add-ons' current tab (a button's panel, autofill), as Firefox tells it (markActiveForWebExtensions).
@@ -224,6 +232,14 @@ class BrowserActivity : Activity() {
     private fun snap(then: (() -> Unit)? = null) {
         val s = shown
         if (s == null || s !== Tabs.current || view.width == 0) { then?.invoke(); return }
+        capture(s, then)
+    }
+
+    /** A tab opened by a page waits for the picture of the one it covers. */
+    private var leaving = false
+
+    /** [s], the one the view shows, as it looks now. */
+    private fun capture(s: GeckoSession, then: (() -> Unit)?) {
         var done = false
         fun finish() { if (!done) { done = true; then?.invoke() } }
         view.capturePixels().accept({ bmp -> runOnUiThread { if (bmp != null) Thumbs.keep(s, bmp); finish() } }, { runOnUiThread { finish() } })

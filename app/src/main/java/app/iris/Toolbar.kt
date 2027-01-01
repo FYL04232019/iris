@@ -831,15 +831,21 @@ class PageSlide(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         val u = s?.let { Tabs.urls[it] }.orEmpty()
-        val icon = if (u.startsWith("http")) Icons.peek(a, u) else null
-        if (icon != null) addView(android.widget.ImageView(a).apply { setImageBitmap(icon) }, LinearLayout.LayoutParams(Ui.dp(a, 18), Ui.dp(a, 18)).apply { rightMargin = Ui.dp(a, 6) })
+        val sc = s?.let { Thumbs.script(it) }
+        val icon = if (sc != null) Thumbs.icon(a, sc, 18) else if (u.startsWith("http")) Icons.peek(a, u)?.let { b -> android.widget.ImageView(a).apply { setImageBitmap(b) } } else null
+        if (icon != null) addView(icon, LinearLayout.LayoutParams(Ui.dp(a, 18), Ui.dp(a, 18)).apply { rightMargin = Ui.dp(a, 8) })
         val name = when {
             isLead -> lead?.name.orEmpty()
             s == null -> "首页"
             Tabs.isHome(s) -> "新标签页"
+            sc != null -> sc.meta.name
             else -> Tabs.titles[s]?.takeIf { it.isNotBlank() } ?: (if (u.startsWith("http")) Icons.host(u) else u.ifBlank { "新标签页" })
         }
-        addView(Ui.text(a, name, 13f, Ui.FG, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+        // M3's title small: 14sp, medium.
+        addView(Ui.text(a, name, 14f, Ui.FG, bold = true).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            if (sc != null && Look.hidesApp(a, sc.id)) Look.blur(this)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         alpha = 0f
     }
 
