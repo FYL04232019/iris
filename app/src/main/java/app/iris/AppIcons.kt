@@ -30,7 +30,9 @@ object AppIcons {
     /** [px]: the size it is shown at (an SVG is drawn at exactly that). */
     private fun decode(bytes: ByteArray, px: Int): Bitmap? = runCatching {
         if (isSvg(bytes)) {
-            val svg = com.caverock.androidsvg.SVG.getFromString(String(bytes, Charsets.UTF_8))
+            val text = String(bytes, Charsets.UTF_8)
+            val svg = com.caverock.androidsvg.SVG.getFromString(text)
+            com.caverock.androidsvg.DashStart.fix(svg, text)
             svg.setDocumentWidth(px.toFloat())
             svg.setDocumentHeight(px.toFloat())
             val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
