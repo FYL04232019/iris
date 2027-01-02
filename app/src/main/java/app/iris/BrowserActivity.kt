@@ -20,6 +20,8 @@ class BrowserActivity : Activity() {
     private lateinit var address: EditText
     private lateinit var go: View
     private lateinit var stage: android.widget.FrameLayout
+    /** Over the page while the tab it opened waits for the last page's picture: an empty new page. */
+    private lateinit var blank: View
     private lateinit var head: LinearLayout
     private lateinit var strip: View
     private lateinit var bar: LinearLayout
@@ -86,6 +88,8 @@ class BrowserActivity : Activity() {
         view = IrisGeckoView(c).apply { importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_YES }
         stage = android.widget.FrameLayout(c)
         stage.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
+        blank = View(c).apply { setBackgroundColor(android.graphics.Color.WHITE); visibility = View.GONE }
+        stage.addView(blank, android.widget.FrameLayout.LayoutParams(-1, -1))
         root.addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         Ui.fitBars(root, head, 0)
         setContentView(root)
@@ -126,6 +130,7 @@ class BrowserActivity : Activity() {
         edge = BottomEdge(this, toolbar, slide)
 
         Tabs.onChange = { runOnUiThread { show() } }
+        Tabs.onCover = { takeLeft() }
         Nav.load(c)
         val url = intent.getStringExtra("url")
         val app = intent.getBooleanExtra("app", false)
@@ -169,12 +174,13 @@ class BrowserActivity : Activity() {
             return
         }
         if (s === shown || !s.isOpen) return  // a tab still being opened by GeckoView comes back here once open
-        // A tab the page (or a script) opened: first a picture of the one it covers, then over to it.
-        if (leaving) return
-        val left = shown
-        if (Tabs.arrived(s) && resumed && left != null && left in Tabs.list && view.width > 0) {
-            leaving = true
-            capture(left) { leaving = false; show() }
+        // A tab the page (or a script) opened, and the picture of the one it covers is still being
+        // taken (GeckoView drops it if the page lets go of the screen): the new tab is there at once,
+        // empty, loading as one on screen does; its page comes in when the picture is done.
+        if (Tabs.arrived(s) && taking) leaving = true
+        if (leaving) {
+            blank.visibility = View.VISIBLE
+            s.setActive(true)
             return
         }
         // 阅读 is the tab's that was on screen: another tab ends it.
@@ -235,8 +241,24 @@ class BrowserActivity : Activity() {
         capture(s, then)
     }
 
-    /** A tab opened by a page waits for the picture of the one it covers. */
+    /** The picture of the tab about to be covered is being taken; the new tab is waiting for it. */
+    private var taking = false
     private var leaving = false
+
+    /** A page or a script is opening a tab: the picture of the one on screen, while that one opens. */
+    private fun takeLeft() {
+        val s = shown ?: return
+        if (taking || !resumed || s !== Tabs.current || view.width == 0) return
+        taking = true
+        capture(s) {
+            taking = false
+            if (!leaving) return@capture
+            leaving = false
+            show()
+            // Until the new page's first frame (the screen still has the last page's), or a moment.
+            if (shown === s) blank.visibility = View.GONE else main.postDelayed({ if (!leaving) blank.visibility = View.GONE }, 300)
+        }
+    }
 
     /** [s], the one the view shows, as it looks now. */
     private fun capture(s: GeckoSession, then: (() -> Unit)?) {
@@ -732,6 +754,7 @@ class BrowserActivity : Activity() {
                 if (title != null) { titles[session] = title; named[session] = title; History.title(this@BrowserActivity, urls[session].orEmpty(), title) }
             }
             // window.close() (a login window done): the tab goes, the one that opened it comes back.
+            override fun onFirstComposite(session: GeckoSession) { if (session === shown && !leaving) blank.visibility = View.GONE }
             // First painted: 取色 looks (only when this page's plan uses it).
             override fun onFirstContentfulPaint(session: GeckoSession) {
                 if (session !== shown || !Tabs.isApp(session)) return
@@ -768,7 +791,7 @@ class BrowserActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) { Tabs.onChange = null; view.releaseSession(); Tabs.closeAll() }
+        if (isFinishing) { Tabs.onChange = null; Tabs.onCover = null; view.releaseSession(); Tabs.closeAll() }
         super.onDestroy()
     }
 }

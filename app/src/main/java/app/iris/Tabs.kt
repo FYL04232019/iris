@@ -91,6 +91,7 @@ object Tabs {
      * needs), on top, in the same mode as the page that opened it, shown once open.
      */
     fun adopt(asApp: Boolean): GeckoSession {
+        onCover?.invoke()
         val session = GeckoSession()
         app[session] = asApp
         Diag.iris(session, "新标签（网页自己打开：链接或 window.open）")
@@ -112,9 +113,12 @@ object Tabs {
         onChange?.invoke()
     }
 
-    // Tabs a page or a script opened, not shown yet: they come over a page whose picture nobody took.
+    /** A page or a script is opening a tab over the one on screen: its picture is taken from now on, while the new one opens. */
+    var onCover: (() -> Unit)? = null
+
+    // Tabs a page or a script opened, not shown yet.
     private val arriving = java.util.Collections.newSetFromMap(java.util.WeakHashMap<GeckoSession, Boolean>())
-    /** True once for each: the tab on screen is about to be covered by one it did not expect. */
+    /** True once for each. */
     fun arrived(s: GeckoSession) = arriving.remove(s)
 
     private fun showWhenOpen(session: GeckoSession) {
@@ -152,6 +156,7 @@ object Tabs {
     fun attach(ext: WebExtension, scripted: Boolean = true) {
         ext.setTabDelegate(object : WebExtension.TabDelegate {
             override fun onNewTab(source: WebExtension, createDetails: WebExtension.CreateTabDetails): GeckoResult<GeckoSession>? {
+                onCover?.invoke()
                 // Unopened: GeckoView opens the session and loads the extension's address itself
                 // (an opened one it refuses, and tabs.create fails with "not supported").
                 val session = GeckoSession()
